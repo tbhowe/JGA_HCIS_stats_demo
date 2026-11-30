@@ -14,15 +14,9 @@ import { seOfAverage } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
 import { useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
-import { DEFAULT_N, MANY, SAMPLE_SIZES, SamplingDistributionModel } from './model';
+import { AXES, AXIS_MODES, DEFAULT_N, MANY, SAMPLE_SIZES, SamplingDistributionModel, averageBins, type AxisMode } from './model';
 
-type AxisMode = 'wide' | 'zoom';
-const AXIS_MODES: readonly AxisMode[] = ['wide', 'zoom'];
-const AXIS: Record<AxisMode, { min: number; max: number; ticks: number[]; target: number; label: string }> = {
-  wide: { min: -0.6, max: 30.6, ticks: [0, 5, 10, 15, 20, 25, 30], target: 0.5, label: '0 to 30 days' },
-  zoom: { min: 2, max: 8, ticks: [2, 3, 4, 5, 6, 7, 8], target: 0.1, label: '2 to 8 days' },
-};
-const RUN_INTERVAL: Record<Speed, number> = { slow: 900, normal: 450, fast: 150 };
+const RUN_INTERVAL: Record<Speed, number> = { slow: 900, normal: 450, fast: 40 };
 
 export default function SamplingDistributionPage() {
   const q = useQuery();
@@ -76,7 +70,7 @@ export default function SamplingDistributionPage() {
   return (
     <PageShell
       title="Building the Sampling Distribution"
-      caption="Top: the population and one sample. Bottom: the averages of many samples, piling up into the sampling distribution."
+      caption="Averages of many random samples, piled up into a distribution."
       headerControls={<SpeedControl value={speed} onChange={setSpeed} />}
       seed={seed}
       onNewSeed={() => {
@@ -91,7 +85,7 @@ export default function SamplingDistributionPage() {
         { keys: 'C', action: 'Clear, including the earlier run' },
         { keys: '1 to 4', action: 'Sample size: 2, 10, 50 or 200 (keeps the earlier run as a faded ghost)' },
         { keys: 'T', action: 'Show or hide the normal curve and the 68% and 95% bands' },
-        { keys: 'A', action: 'Axis: 0 to 30 days, or zoomed to 2 to 8 days' },
+        { keys: 'A', action: 'Axis: 0 to 30 days, or zoomed to 0 to 15 days' },
       ]}
       controls={
         <>
@@ -109,7 +103,7 @@ export default function SamplingDistributionPage() {
             Clear
           </Button>
           <span className="spacer" />
-          <Segmented label="Axis" kbdHint="A" options={AXIS_MODES} value={axis} onChange={setAxis} format={(m) => (m === 'wide' ? '0–30' : '2–8')} />
+          <Segmented label="Axis" kbdHint="A" options={AXIS_MODES} value={axis} onChange={setAxis} format={(m) => AXES[m].label} />
           <Button kbd="T" onClick={() => setOverlays((v) => !v)} active={overlays}>
             Curve
           </Button>
@@ -119,11 +113,6 @@ export default function SamplingDistributionPage() {
       <Stage render={(w, h) => renderSamplingDistribution(model, axis, overlays, w, h, u)} />
     </PageShell>
   );
-}
-
-function binsFor(n: number, axis: AxisMode): SumGridBins {
-  const a = AXIS[axis];
-  return makeSumGridBins(n, a.min, a.max, a.target, 'odd');
 }
 
 function countsOf(run: AverageRun, bins: SumGridBins): number[] {
@@ -150,7 +139,7 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
 
   const f = fragments();
   const { under, over, html } = f;
-  populationCard(f, { card: popCard, u, maxDay, title: 'The population: every appointment' });
+  populationCard(f, { card: popCard, u, maxDay, title: 'The population' });
   sampleCard(f, {
     key: 'smp',
     card: smpCard,
@@ -158,11 +147,10 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
     maxDay,
     title: sampleTitle(model.latest?.n ?? null),
     waits: model.latest?.waits ?? null,
-    emptyText: `Press Space to take a sample of ${fmtInt(n)}`,
   });
 
   // ---- The sampling distribution ----
-  const a = AXIS[axis];
+  const a = AXES[axis];
   const labelW = 280 * u;
   const x0 = distCard.x + pad + labelW + 18 * u;
   const x1 = distCard.x + distCard.w - 60 * u;
@@ -172,15 +160,20 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
   const plotTop = distCard.y + pad + 40 * u;
   const plot: Rect = { x: x0, y: plotTop, w: x1 - x0, h: axisY - plotTop };
 
-  const bins = binsFor(n, axis);
+  const bins = averageBins(n, axis);
   const itemBins = run.sums.map((s) => bins.indexOfSum(s));
   const ghost = model.ghost;
-  const ghostBins = ghost ? binsFor(ghost.n, axis) : null;
+  const ghostBins = ghost ? averageBins(ghost.n, axis) : null;
+  // The first few averages stack as full-size dots in their own columns; the
+  // histogram bins are too narrow for a readable dot.
+  const dotBins = makeSumGridBins(n, a.min, a.max, (16 * u) / ((x1 - x0) / (a.max - a.min)), 'any');
   const geom = pileGeometry({
     plot,
     x,
     bins,
     itemBins,
+    dotBins,
+    itemDotBins: run.sums.map((s) => dotBins.indexOfSum(s)),
     colour: C.teal,
     ghost: ghost && ghostBins ? { bins: ghostBins, counts: countsOf(ghost, ghostBins) } : null,
     dotMax: 16 * u,
@@ -221,8 +214,8 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
       over.push(<path key="normal" d={normalPath(x, geom, run.count, 5, se, a.min, a.max)} fill="none" stroke={C.red} strokeWidth={3 * u} strokeLinejoin="round" />);
     }
     const bands = [
-      { k: 1, y: axisY + 50 * u, text: '68% of averages: within 1 SE', bold: false },
-      { k: 1.96, y: axisY + 82 * u, text: '95% of averages: within 1.96 SEs', bold: true },
+      { k: 1, y: axisY + 50 * u, text: '68%: within 1 SE', bold: false },
+      { k: 1.96, y: axisY + 82 * u, text: '95%: within 1.96 SEs', bold: true },
     ];
     for (const b of bands) {
       const xa = x(Math.max(a.min, 5 - b.k * se));
@@ -247,10 +240,10 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
       );
     }
     html.push(
-      <Block key="normal-key" x={x1 - 420 * u} y={distCard.y + pad - 4 * u} w={420 * u + 46 * u} align="right">
+      <Block key="normal-key" x={x1 - 300 * u} y={distCard.y + pad - 4 * u} w={300 * u + 46 * u} align="right">
         <div className="block-sub">
           <span className="swatch" style={{ background: C.red, height: '0.25em', verticalAlign: '0.25em' }} />
-          <strong style={{ color: C.red }}>Red line:</strong> a normal curve, SD = SE
+          Normal curve
         </div>
       </Block>,
     );
@@ -262,11 +255,11 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
       <Block key="ghost-key" x={x1 - 360 * u} y={plotTop + (overlays ? 22 * u : 0)} w={360 * u + 46 * u} align="right">
         <div className="block-sub">
           <span className="swatch" style={{ background: C.teal }} />
-          Samples of {fmtInt(n)}: now
+          Samples of {fmtInt(n)}
         </div>
         <div className="block-sub">
           <span className="swatch" style={{ background: C.ghostFill, outline: `2px solid ${C.ghostLine}`, outlineOffset: '-2px' }} />
-          Samples of {fmtInt(ghost.n)}: earlier
+          Earlier: samples of {fmtInt(ghost.n)}
         </div>
       </Block>,
     );
@@ -275,30 +268,22 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
   // Readouts.
   const count = run.count;
   html.push(
-    <Block key="dist-title" x={distCard.x + pad} y={distCard.y + pad - 4 * u} w={x(5) - distCard.x - 150 * u}>
-      <div className="block-title">The sampling distribution</div>
+    <Block key="dist-title" x={distCard.x + pad} y={distCard.y + pad - 4 * u} w={labelW}>
+      <div className="block-title">Sampling distribution</div>
     </Block>,
     <Block key="dist-readouts" x={distCard.x + pad} y={plotTop - 6 * u} w={labelW}>
-      <div className="block-sub">
-        {count ? (
-          <>
-            <strong style={{ color: C.ink }}>{fmtInt(count)}</strong> sample{count === 1 ? '' : 's'} of {fmtInt(n)}.
-          </>
-        ) : (
-          <>No samples of {fmtInt(n)} yet.</>
-        )}{' '}
-        {geom.mode === 'dots' ? "Each dot is one sample's average." : 'Each bar counts averages.'}
+      <div className="block-readout small ink">
+        {fmtInt(count)} sample{count === 1 ? '' : 's'}
       </div>
       <div className="block-gap" />
       <div className="block-sub">Average of the averages</div>
       <div className="block-readout small">{count ? `${fmt(run.stats.mean, 2)} days` : '–'}</div>
-      <div className="block-sub">SD of the averages so far</div>
+      <div className="block-sub">SD of the averages</div>
       <div className="block-readout small">{count > 1 ? `${fmt(run.stats.sd, 2)} days` : '–'}</div>
       <div className="block-sub">
-        SE from the formula:
-        <br />
-        {TRUE_SD_DISPLAY} ÷ √{n} = <strong style={{ color: C.ink }}>{fmt(se, 2)} days</strong>
+        SE from the formula: {TRUE_SD_DISPLAY} ÷ √{n}
       </div>
+      <div className="block-readout small ink">{fmt(se, 2)} days</div>
     </Block>,
   );
 

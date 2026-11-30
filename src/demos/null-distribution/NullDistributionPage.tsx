@@ -29,7 +29,7 @@ import { useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
 import { DEFAULT_GAP, MANY, MAX_SIZE, MIN_SIZE, NullDistributionModel, PRESETS, presetFor } from './model';
 
-const RUN_INTERVAL: Record<Speed, number> = { slow: 900, normal: 450, fast: 150 };
+const RUN_INTERVAL: Record<Speed, number> = { slow: 900, normal: 450, fast: 40 };
 const DIFF_MIN = -1.5;
 const DIFF_MAX = 1.5;
 const BIN_WIDTH = 0.05; // edges at multiples of 0.05, so the default gap of 0.6 sits on an edge
@@ -91,7 +91,7 @@ export default function NullDistributionPage() {
   return (
     <PageShell
       title="The Null Distribution of a Difference"
-      caption="Two samples from the same population, again and again. Each dot below is the difference between their averages."
+      caption="Two random samples, repeated: the difference between their averages."
       headerControls={<SpeedControl value={speed} onChange={setSpeed} />}
       seed={seed}
       onNewSeed={() => {
@@ -232,8 +232,7 @@ function renderNull(
     card: popCard,
     u,
     maxDay,
-    title: 'Both samples come from here,',
-    sub: "so there's no real difference between them",
+    title: 'The population',
   });
 
   // ---- The two samples, A above B, on one shared axis, with their averages and the difference ----
@@ -383,9 +382,6 @@ function renderNull(
         <Label x={x(g) + 10 * u} y={plotTop + plot.h * 0.42} u={u} fill={C.red} size={T.inPlot}>
           Our gap: {fmt(g, g * 10 === Math.round(g * 10) ? 1 : 2)} days
         </Label>
-        <Label x={x(g) + 10 * u} y={plotTop + plot.h * 0.42 + 24 * u} u={u} fill={C.red} size={T.label} weight={500}>
-          (over-75s minus under-75s)
-        </Label>
       </g>,
     );
   }
@@ -396,7 +392,7 @@ function renderNull(
     keys.push(
       <div key="curve" className="block-sub">
         <span className="swatch" style={{ background: C.ink, height: '0.25em', verticalAlign: '0.25em' }} />
-        <strong style={{ color: C.ink }}>Dark line:</strong> a normal curve, SD = {fmt(se, 2)} days
+        Normal curve
       </div>,
     );
   }
@@ -404,11 +400,11 @@ function renderNull(
     keys.push(
       <div key="now" className="block-sub">
         <span className="swatch" style={{ background: C.teal }} />
-        Sizes {sizesText(run)}: now
+        Sizes {sizesText(run)}
       </div>,
       <div key="earlier" className="block-sub">
         <span className="swatch" style={{ background: C.ghostFill, outline: `2px solid ${C.ghostLine}`, outlineOffset: '-2px' }} />
-        Sizes {sizesText(ghost)}: earlier
+        Earlier: {sizesText(ghost)}
       </div>,
     );
   }
@@ -427,22 +423,30 @@ function renderNull(
   const g = fmt(opts.gap, opts.gap * 10 === Math.round(opts.gap * 10) ? 1 : 2);
   html.push(
     <Block key="diff-title" x={diffCard.x + pad} y={diffCard.y + pad - 4 * u} w={x(0) - diffCard.x - 110 * u}>
-      <div className="block-title">The difference between the averages, A minus B</div>
+      <div className="block-title">Differences, A minus B</div>
     </Block>,
     <Block key="diff-readouts" x={diffCard.x + pad} y={plotTop - 6 * u} w={labelW}>
       <div className="block-readout small ink">
         {fmtInt(count)} repeat{count === 1 ? '' : 's'}
       </div>
-      <div className="block-sub">{count ? (geom.mode === 'dots' ? 'Each dot is one difference.' : 'Each bar counts differences.') : 'Press Space to take two samples.'}</div>
       {opts.marked && count > 0 && (
         <>
           <div className="block-gap" />
           <div className="block-sub">Differences at least {g} from zero:</div>
-          <div>
-            <span className="block-readout small red">{fmtPct(share)}</span>{' '}
-            <span className="block-sub">of {fmtInt(count)} repeats,</span>
-          </div>
-          <div className="block-readout red">so p ≈ {formatP(share, count)}</div>
+          {share < 0.01 ? (
+            <div>
+              <span className="block-readout small red">
+                {fmtInt(atLeast)} of {fmtInt(count)}
+              </span>{' '}
+              <span className="block-sub">({fmtPct(share, 2)}),</span>
+            </div>
+          ) : (
+            <div>
+              <span className="block-readout small red">{fmtPct(share)}</span>{' '}
+              <span className="block-sub">of {fmtInt(count)} repeats,</span>
+            </div>
+          )}
+          <div className="block-readout red">{share === 0 ? `so p ${formatP(share, count)}` : `so p ≈ ${formatP(share, count)}`}</div>
         </>
       )}
       {opts.overlay && (
@@ -458,7 +462,7 @@ function renderNull(
 
 function formatP(share: number, count: number): string {
   if (!Number.isFinite(share)) return '–';
-  if (share === 0) return `0 (none in ${fmtInt(count)})`;
+  if (share === 0) return count >= 1000 ? '< 0.001' : '0';
   if (share < 0.01) return share.toFixed(3);
   return share.toFixed(2);
 }

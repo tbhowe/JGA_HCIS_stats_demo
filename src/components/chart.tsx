@@ -239,9 +239,22 @@ export interface PileSpec {
   bins: Bins;
   /** Bin index of each item in arrival order (-1 below the axis, bins.count above). */
   itemBins: ArrayLike<number>;
+  /**
+   * Optional separate stacking columns for the dot stage, when the histogram
+   * bins are too narrow for a readable dot. Defaults to `bins`.
+   */
+  dotBins?: Bins;
+  itemDotBins?: ArrayLike<number>;
   itemColour?: (i: number) => string;
   colour: string;
   ghost?: { bins: Bins; counts: number[] } | null;
+  /**
+   * Vertical step between stacked dots, px. Below the dot diameter the dots
+   * overlap like stacked coins, each with an outline. Defaults to diameter + gap.
+   */
+  stackPitch?: number;
+  /** Smallest stack step allowed, as a share of the dot diameter, before switching to bars. */
+  minStackRatio?: number;
   /** Largest and smallest dot diameters allowed, px. */
   dotMax: number;
   dotMin: number;
@@ -299,10 +312,20 @@ export function pileGeometry(s: PileSpec): PileGeom {
   }
   const total = itemBins.length;
 
-  const w0 = binWidth(bins, 0);
+  const dBins = s.dotBins ?? bins;
+  const dItems = s.itemDotBins ?? itemBins;
+  const dotCounts = new Array(dBins.count).fill(0);
+  let maxDotCount = 0;
+  for (let i = 0; i < dItems.length; i++) {
+    const b = dItems[i];
+    if (b >= 0 && b < dBins.count) maxDotCount = Math.max(maxDotCount, ++dotCounts[b]);
+  }
+  const dw0 = binWidth(dBins, 0);
+  const dBinPx = Math.abs(x(dBins.hi(0)) - x(dBins.lo(0)));
+  const dotD = Math.min(s.dotMax, dBinPx - s.gap);
+  const pitch = Math.min(dotD + s.gap, s.stackPitch ?? Infinity);
+  const overlapping = pitch < dotD + s.gap * 0.5;
   const binPx = Math.abs(x(bins.hi(0)) - x(bins.lo(0)));
-  const dotD = Math.min(s.dotMax, binPx - s.gap);
-  const pitch = dotD + s.gap;
 
   let maxUnits = 0; // count per day
   for (let i = 0; i < bins.count; i++) maxUnits = Math.max(maxUnits, counts[i] / binWidth(bins, i));
@@ -311,9 +334,13 @@ export function pileGeometry(s: PileSpec): PileGeom {
   const extra = s.extraPeak ?? 0;
 
   const dotsAllowed =
-    !s.forceBars && dotD >= s.dotMin && binPx <= s.dotMax * 1.8 && total <= (s.maxDots ?? 600);
-  const kDots = pitch * w0; // px per count-per-day when stacked as dots
-  const fitsAsDots = Math.max(maxUnits, ghostMax, extra) * kDots <= plot.h;
+    !s.forceBars &&
+    dotD >= s.dotMin &&
+    pitch >= dotD * (s.minStackRatio ?? 1) - 1e-9 &&
+    dBinPx <= s.dotMax * 1.8 &&
+    total <= (s.maxDots ?? 600);
+  const kDots = pitch * dw0; // px per count-per-day when stacked as dots
+  const fitsAsDots = Math.max(maxDotCount / dw0, ghostMax, extra) * kDots <= plot.h;
 
   const mode: PileGeom['mode'] = total === 0 && !s.ghost ? 'empty' : dotsAllowed && fitsAsDots ? 'dots' : 'bars';
   const peak = Math.max(maxUnits, ghostMax, extra);
@@ -322,21 +349,21 @@ export function pileGeometry(s: PileSpec): PileGeom {
   const dots: Dot[] = [];
   const bars: PileBar[] = [];
   if (mode === 'dots') {
-    const level = new Array(bins.count).fill(0);
-    for (let i = 0; i < itemBins.length; i++) {
-      const b = itemBins[i];
-      if (b < 0 || b >= bins.count) continue;
-      const cx = x((bins.lo(b) + bins.hi(b)) / 2);
+    const level = new Array(dBins.count).fill(0);
+    for (let i = 0; i < dItems.length; i++) {
+      const b = dItems[i];
+      if (b < 0 || b >= dBins.count) continue;
+      const cx = x((dBins.lo(b) + dBins.hi(b)) / 2);
       const cy = baseline - (level[b] + 0.5) * pitch;
       level[b]++;
-      const last = s.highlightLast && i === itemBins.length - 1;
+      const last = s.highlightLast && i === dItems.length - 1;
       dots.push({
         x: cx,
         y: cy,
         r: dotD / 2,
         fill: s.itemColour ? s.itemColour(i) : s.colour,
-        stroke: last ? C.ink : undefined,
-        strokeWidth: last ? 2.5 * u : undefined,
+        stroke: last ? C.ink : overlapping ? C.card : undefined,
+        strokeWidth: last ? 2.5 * u : overlapping ? 1.5 * u : undefined,
       });
     }
   } else if (mode === 'bars') {

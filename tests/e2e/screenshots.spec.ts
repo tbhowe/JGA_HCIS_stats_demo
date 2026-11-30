@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Layout screenshots for review. Each frame loads a deep link, presses the
- * presenter's keys, and saves a PNG to screenshots/<viewport>/<name>.png.
+ * Review screenshots that follow the presenter's sequence for each demo, one
+ * screenshot per step, seed 7. State carries over from step to step, as it
+ * does live. Saves screenshots/<viewport>/<demo>-step<N>.png.
  * Run: npx playwright test screenshots
  */
 
@@ -11,25 +12,56 @@ const VIEWPORTS = [
   { name: '1920x1080', width: 1920, height: 1080 },
 ];
 
-interface Frame {
+type Action = string | { wait: number };
+
+interface Sequence {
   name: string;
   url: string;
-  keys: string[];
+  steps: Action[][];
 }
 
-const FRAMES: Frame[] = [
-  { name: 'landing', url: '#/', keys: [] },
-  { name: 'demo1-d-presenter-mode', url: '#/sampling?seed=7', keys: ['m', '4', 'm', 'p'] },
-  { name: 'demo1-a-start', url: '#/sampling?seed=7', keys: [] },
-  { name: 'demo1-b-one-sample', url: '#/sampling?seed=7', keys: ['Space'] },
-  { name: 'demo1-c-end-50-vs-1000', url: '#/sampling?seed=7', keys: ['m', '4', 'm'] },
-  { name: 'demo2-a-one-sample', url: '#/sampling-distribution?seed=7', keys: ['Space'] },
-  { name: 'demo2-b-1000-at-50', url: '#/sampling-distribution?seed=7', keys: ['m'] },
-  { name: 'demo2-c-200-ghost-overlays-zoom', url: '#/sampling-distribution?seed=7', keys: ['m', '4', 'm', 't', 'a'] },
-  { name: 'demo2-d-200-ghost-overlays-wide', url: '#/sampling-distribution?seed=7', keys: ['m', '4', 'm', 't'] },
-  { name: 'demo3-a-one-repeat', url: '#/null-distribution?seed=7', keys: ['Space'] },
-  { name: 'demo3-b-2000-gap-marked', url: '#/null-distribution?seed=7', keys: ['m', 'm', 'g'] },
-  { name: 'demo3-c-x4-with-x1-ghost', url: '#/null-distribution?seed=7', keys: ['m', 'm', 'g', '3', 'm', 'm'] },
+const SEQUENCES: Sequence[] = [
+  {
+    name: 'demo1',
+    url: '#/sampling?n=50&seed=7',
+    steps: [
+      [], // 1. the population
+      ['Space'], // 2. one sample of 50
+      ['Space', 'Space'], // 3. two more
+      ['m'], // 4. draw 40
+      ['4', 'Space'], // 5. samples of 1,000, one sample
+      ['m'], // 6. draw 40
+      [], // 7. question
+    ],
+  },
+  {
+    name: 'demo2',
+    url: '#/sampling-distribution?n=50&seed=7',
+    steps: [
+      ['Space'], // 1. one sample
+      ['Space', 'Space', 'Space', 'r', { wait: 10_000 }, 'r'], // 2. a few more, then run for 10 s
+      ['m'], // 3. add 1,000
+      ['4', 'm'], // 4. n = 200 against the n = 50 ghost
+      ['2', 'm'], // 5. n = 10 against the n = 200 ghost
+      ['t'], // 6. overlays
+      [], // 7. question
+    ],
+  },
+  {
+    name: 'demo3',
+    url: '#/null-distribution?na=510&nb=1970&obs=0.6&seed=7',
+    steps: [
+      [], // 1. the population
+      ['Space'], // 2. one repeat
+      ['Space', 'Space'], // 3. two more
+      ['m', 'm'], // 4. 2,000 repeats
+      ['g'], // 5. mark our gap
+      [], // 6. question
+      ['2', 'm', 'm'], // 7. ×2
+      ['3', 'm', 'm'], // 8. ×4
+      [], // 9. question
+    ],
+  },
 ];
 
 async function settle(page: Page) {
@@ -40,21 +72,33 @@ async function settle(page: Page) {
 for (const vp of VIEWPORTS) {
   test.describe(vp.name, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
-    for (const f of FRAMES) {
-      test(f.name, async ({ page }) => {
+
+    test('landing', async ({ page }) => {
+      await page.goto('#/');
+      await settle(page);
+      await page.screenshot({ path: `screenshots/${vp.name}/landing.png` });
+    });
+
+    for (const seq of SEQUENCES) {
+      test(seq.name, async ({ page }) => {
+        test.setTimeout(120_000);
         const errors: string[] = [];
         page.on('console', (m) => {
           if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
         });
         page.on('pageerror', (e) => errors.push(e.message));
-        await page.goto(f.url);
+        await page.goto(seq.url);
         await settle(page);
-        for (const k of f.keys) {
-          await page.keyboard.press(k === 'Space' ? 'Space' : k);
-          await page.waitForTimeout(60);
+        for (const [i, step] of seq.steps.entries()) {
+          for (const a of step) {
+            if (typeof a === 'string') {
+              await page.keyboard.press(a);
+              await page.waitForTimeout(60);
+            } else await page.waitForTimeout(a.wait);
+          }
+          await settle(page);
+          await page.screenshot({ path: `screenshots/${vp.name}/${seq.name}-step${i + 1}.png` });
         }
-        await settle(page);
-        await page.screenshot({ path: `screenshots/${vp.name}/${f.name}.png` });
         expect(errors).toEqual([]);
       });
     }

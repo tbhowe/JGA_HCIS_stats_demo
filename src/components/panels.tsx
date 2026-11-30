@@ -73,7 +73,6 @@ export function populationCard(
   const wp = waitsScales(waitsPlotRect(card, u, headH), maxDay, 0.45);
   waitsFrame(f, 'pop', card, wp, maxDay, u);
   const { plot, x } = wp;
-  const right = card.x + card.w - pad;
   f.under.push(<PopulationBars key="pop-bars" x={x} y={wp.y} maxDay={maxDay} u={u} />);
   f.over.push(
     <g key="pop-labels">
@@ -83,12 +82,6 @@ export function populationCard(
       </Label>
       <Label x={x(5) + 10 * u} y={plot.y + 40 * u} u={u}>
         5.0 days
-      </Label>
-      <Label x={right} y={plot.y + 16 * u} u={u} anchor="end" size={T.label} weight={400} fill={C.muted}>
-        Simulated GP practice:
-      </Label>
-      <Label x={right} y={plot.y + 40 * u} u={u} anchor="end" size={T.label} weight={400} fill={C.muted}>
-        the data are made up
       </Label>
     </g>,
   );
@@ -163,5 +156,5 @@ export function sampleCard(
 }
 
 export function sampleTitle(n: number | null, fallback = 'One sample'): string {
-  return n ? `One sample of ${fmtInt(n)} appointments` : fallback;
+  return n ? `One sample of ${fmtInt(n)}` : fallback;
 }

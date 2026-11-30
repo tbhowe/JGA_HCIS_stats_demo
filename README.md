@@ -22,7 +22,7 @@ All three use one simulated GP practice: days from booking an appointment to bei
 | `speed` | all | `slow`, `normal`, `fast` |
 | `n` | sampling | `20`, `50`, `200`, `1000` |
 | `n` | sampling-distribution | `2`, `10`, `50`, `200` |
-| `axis` | sampling-distribution | `wide` (0 to 30 days) or `zoom` (2 to 8 days) |
+| `axis` | sampling-distribution | `wide` (0 to 30 days, the default) or `zoom` (0 to 15 days) |
 | `overlay` | sampling-distribution, null-distribution | `1` to start with the normal curve on |
 | `na`, `nb` | null-distribution | sample sizes, 2 to 20,000 |
 | `obs` | null-distribution | our gap in days, 0 to 1.5 |
@@ -35,12 +35,12 @@ Without `seed`, each page starts with a fresh random seed, shown in small text a
 | Key | Action |
 |---|---|
 | Space | Draw once |
-| R | Run or pause continuous drawing |
+| R | Demos 2 and 3: run or pause continuous drawing |
 | M | Add many at once (40 samples in Demo 1, 1,000 in Demos 2 and 3) |
 | C | Clear |
 | 1 to 4 | Sample-size presets (1 to 3 in Demo 3: ×1, ×2, ×4) |
 | T | Show or hide the overlays |
-| A | Demo 2: switch the axis between 0 to 30 days and 2 to 8 days |
+| A | Demo 2: switch the axis between 0 to 30 days and 0 to 15 days |
 | G | Demo 3: mark our gap, or hide it |
 | P | Presenter mode: only the visuals and readouts |
 | ? | Show or hide the shortcut list |

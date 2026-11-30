@@ -1,5 +1,5 @@
 import { scaleLinear } from 'd3-scale';
-import { useEffect, useMemo, useReducer, useState } from 'react';
+import { useMemo, useReducer, useState } from 'react';
 import { Button, Segmented, SpeedControl, SPEEDS, type Speed } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type Dot, type StageContent } from '../../components/Stage';
@@ -14,15 +14,12 @@ import { useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
 import { DEFAULT_N, MANY, SAMPLE_SIZES, SamplingModel } from './model';
 
-const RUN_INTERVAL: Record<Speed, number> = { slow: 1400, normal: 800, fast: 350 };
-
 export default function SamplingPage() {
   const q = useQuery();
   const u = useU();
   const [seed, setSeed] = useState(() => q.seed ?? newSeed());
   const [n, setN] = useState<number>(() => q.int('n', SAMPLE_SIZES) ?? DEFAULT_N);
   const [speed, setSpeed] = useState<Speed>(() => q.oneOf('speed', SPEEDS) ?? 'normal');
-  const [running, setRunning] = useState(false);
   const model = useMemo(() => new SamplingModel(seed), [seed]);
   const [, bump] = useReducer((x: number) => x + 1, 0);
 
@@ -35,24 +32,13 @@ export default function SamplingPage() {
     bump();
   };
   const clear = () => {
-    setRunning(false);
     model.clear();
     bump();
   };
 
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      model.drawOne(n);
-      bump();
-    }, RUN_INTERVAL[speed]);
-    return () => window.clearInterval(id);
-  }, [running, speed, n, model]);
-
   const shortcuts = {
     Space: drawOne,
     m: drawMany,
-    r: () => setRunning((v) => !v),
     c: clear,
     ...Object.fromEntries(SAMPLE_SIZES.map((s, i) => [String(i + 1), () => setN(s)])),
   };
@@ -60,17 +46,13 @@ export default function SamplingPage() {
   return (
     <PageShell
       title="Drawing Random Samples"
-      caption="Top: the population and one random sample from it. Bottom: each dot is one sample's average wait."
+      caption="Random samples of appointment waits, and the average of each."
       headerControls={<SpeedControl value={speed} onChange={setSpeed} />}
       seed={seed}
-      onNewSeed={() => {
-        setRunning(false);
-        setSeed(newSeed());
-      }}
+      onNewSeed={() => setSeed(newSeed())}
       shortcuts={shortcuts}
       help={[
         { keys: 'Space', action: 'Draw one sample' },
-        { keys: 'R', action: 'Run or pause continuous drawing' },
         { keys: 'M', action: `Draw ${MANY} samples at once` },
         { keys: 'C', action: 'Clear' },
         { keys: '1 to 4', action: 'Sample size: 20, 50, 200 or 1,000' },
@@ -83,9 +65,6 @@ export default function SamplingPage() {
           </Button>
           <Button kbd="M" onClick={drawMany}>
             Draw {MANY}
-          </Button>
-          <Button kbd="R" onClick={() => setRunning((v) => !v)} active={running}>
-            {running ? 'Pause' : 'Run'}
           </Button>
           <Button kbd="C" onClick={clear}>
             Clear
@@ -111,7 +90,7 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
   const { under, over, html } = f;
   const maxDay = 40;
   const latest = model.latest;
-  populationCard(f, { card: popCard, u, maxDay, title: 'The population: every appointment' });
+  populationCard(f, { card: popCard, u, maxDay, title: 'The population' });
   sampleCard(f, {
     key: 'smp',
     card: sampleCard_,
@@ -119,7 +98,6 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
     maxDay,
     title: sampleTitle(latest?.n ?? null),
     waits: latest?.waits ?? null,
-    emptyText: `Press Space to draw a sample of ${fmtInt(n)}`,
   });
 
   // ---- Bottom card: the estimates, one row per sample size ----
@@ -136,9 +114,11 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
 
   under.push(<CardBg key="est-card" r={estCard} u={u} />);
 
-  // Common dot size across rows, so rows compare at a glance.
+  // One dot size and one stack step across rows, so rows compare at a glance.
+  // Tall stacks overlap like coins rather than turning into bars.
   const binsFor = (size: number) => makeSumGridBins(size, 2, 8, 0.1, 'any');
-  let dotMax = 16 * u;
+  const dotMax = 16 * u;
+  let stackPitch = dotMax + dotGap;
   for (const size of sizes) {
     const run = model.runs.get(size);
     if (!run) continue;
@@ -152,7 +132,7 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
       counts.set(i, c);
       peak = Math.max(peak, c);
     }
-    if (peak) dotMax = Math.min(dotMax, (rowH - 4 * u) / peak - dotGap);
+    if (peak) stackPitch = Math.min(stackPitch, (rowH - 4 * u) / peak);
   }
 
   const dots: Dot[] = [];
@@ -170,6 +150,8 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
       itemBins,
       colour: C.teal,
       dotMax,
+      stackPitch,
+      minStackRatio: 0.5,
       dotMin: 8 * u,
       gap: dotGap,
       highlightLast: isLatestRow,
@@ -198,8 +180,6 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
           </div>
         </>
       );
-    } else if (count > 0) {
-      spread = <div className="block-sub">Draw more samples to see the spread</div>;
     }
     html.push(
       <Block key={`lab-${size}`} x={estCard.x + pad} y={top - 2 * u} w={labelW}>
@@ -229,7 +209,7 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
   );
   html.push(
     <Block key="est-title" x={estCard.x + pad} y={estCard.y + pad - 4 * u} w={estX(5) - estCard.x - 140 * u}>
-      <div className="block-title">Each dot is one sample's average wait</div>
+      <div className="block-title">Sample averages</div>
     </Block>,
   );
 

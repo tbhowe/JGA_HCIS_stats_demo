@@ -5,19 +5,19 @@ const DEMOS = [
     to: '/sampling',
     slide: 'Slide 1.7',
     title: 'Drawing Random Samples',
-    text: 'Each random sample gives an estimate of the true average. Bigger samples land closer to it.',
+    text: 'Each sample gives an estimate of the true average.',
   },
   {
     to: '/sampling-distribution',
     slide: 'Slide 2.19',
     title: 'Building the Sampling Distribution',
-    text: 'Averages of repeated samples pile up into a bell shape centred on the true average, and narrow as samples grow.',
+    text: 'Averages of many samples pile up into a bell.',
   },
   {
     to: '/null-distribution',
     slide: 'Slide 3.11',
     title: 'The Null Distribution of a Difference',
-    text: 'Two samples from the same population, again and again. How often does chance alone give a gap as big as ours?',
+    text: 'Chance differences between two samples from one population.',
   },
 ];
 
@@ -26,7 +26,7 @@ export default function Landing() {
     <main className="landing">
       <p className="eyebrow">HCIS Level 7 · Statistics Session 1</p>
       <h1>Live Sampling Demos</h1>
-      <p className="lede">Three demos built on one simulated GP practice: days from booking an appointment to being seen.</p>
+      <p className="lede">Days from booking a GP appointment to being seen.</p>
       <div className="cards">
         {DEMOS.map((d) => (
           <Link key={d.to} to={d.to} className="card">
@@ -37,7 +37,6 @@ export default function Landing() {
           </Link>
         ))}
       </div>
-      <p className="footnote">Simulated GP practice: the data are made up. Press ? on any demo for its keyboard shortcuts.</p>
     </main>
   );
 }
