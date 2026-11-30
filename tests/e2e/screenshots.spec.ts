@@ -29,7 +29,7 @@ const SEQUENCES: Sequence[] = [
       ['Space'], // 2. one sample of 50
       ['Space', 'Space'], // 3. two more
       ['m'], // 4. draw 40
-      ['4', 'Space'], // 5. samples of 1,000, one sample
+      ['2', 'Space'], // 5. samples of 1,000, one sample
       ['m'], // 6. draw 40
       [], // 7. question
     ],
@@ -41,10 +41,9 @@ const SEQUENCES: Sequence[] = [
       ['Space'], // 1. one sample
       ['Space', 'Space', 'Space', 'r', { wait: 10_000 }, 'r'], // 2. a few more, then run for 10 s
       ['m'], // 3. add 1,000
-      ['4', 'm'], // 4. n = 200 against the n = 50 ghost
-      ['2', 'm'], // 5. n = 10 against the n = 200 ghost
-      ['t'], // 6. overlays
-      [], // 7. question
+      ['2', 'm'], // 4. n = 200 against the n = 50 ghost
+      ['t'], // 5. normal curve and 95% band
+      [], // 6. question
     ],
   },
   {
@@ -54,12 +53,10 @@ const SEQUENCES: Sequence[] = [
       [], // 1. the population
       ['Space'], // 2. one repeat
       ['Space', 'Space'], // 3. two more
-      ['m', 'm'], // 4. 2,000 repeats
+      ['m', 'm'], // 4. about 2,000 repeats
       ['g'], // 5. mark our gap
-      [], // 6. question
-      ['2', 'm', 'm'], // 7. ×2
-      ['3', 'm', 'm'], // 8. ×4
-      [], // 9. question
+      ['t'], // 6. normal curve
+      [], // 7. question
     ],
   },
 ];

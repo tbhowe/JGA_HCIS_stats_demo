@@ -1,6 +1,6 @@
 import { scaleLinear } from 'd3-scale';
 import { useMemo, useReducer, useState } from 'react';
-import { Button, Segmented, SpeedControl, SPEEDS, type Speed } from '../../components/Controls';
+import { Button, Segmented } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type Dot, type StageContent } from '../../components/Stage';
 import { Block, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, pileGeometry, type Rect } from '../../components/chart';
@@ -19,7 +19,6 @@ export default function SamplingPage() {
   const u = useU();
   const [seed, setSeed] = useState(() => q.seed ?? newSeed());
   const [n, setN] = useState<number>(() => q.int('n', SAMPLE_SIZES) ?? DEFAULT_N);
-  const [speed, setSpeed] = useState<Speed>(() => q.oneOf('speed', SPEEDS) ?? 'normal');
   const model = useMemo(() => new SamplingModel(seed), [seed]);
   const [, bump] = useReducer((x: number) => x + 1, 0);
 
@@ -47,7 +46,6 @@ export default function SamplingPage() {
     <PageShell
       title="Drawing Random Samples"
       caption="Random samples of appointment waits, and the average of each."
-      headerControls={<SpeedControl value={speed} onChange={setSpeed} />}
       seed={seed}
       onNewSeed={() => setSeed(newSeed())}
       shortcuts={shortcuts}
@@ -55,11 +53,11 @@ export default function SamplingPage() {
         { keys: 'Space', action: 'Draw one sample' },
         { keys: 'M', action: `Draw ${MANY} samples at once` },
         { keys: 'C', action: 'Clear' },
-        { keys: '1 to 4', action: 'Sample size: 20, 50, 200 or 1,000' },
+        { keys: '1 or 2', action: 'Sample size: 50 or 1,000' },
       ]}
       controls={
         <>
-          <Segmented label="Sample size" kbdHint="1–4" options={SAMPLE_SIZES} value={n} onChange={setN} format={fmtInt} />
+          <Segmented label="Sample size" kbdHint="1–2" options={SAMPLE_SIZES} value={n} onChange={setN} format={fmtInt} />
           <Button primary kbd="Space" onClick={drawOne}>
             Draw a sample
           </Button>
@@ -165,28 +163,27 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
         <PileBars geom={geom} x={estX} u={u} colour={C.teal} plot={plot} />
       </g>,
     );
-    if (geom.under) over.push(<OverflowMarker key={`u-${size}`} x={estX0 - 2 * u} y={baseY - 10 * u} u={u} side="left" text={`${geom.under} below 2`} />);
-    if (geom.over) over.push(<OverflowMarker key={`o-${size}`} x={estX1 + 2 * u} y={baseY - 10 * u} u={u} side="right" text={`${geom.over} above 8`} />);
+    if (geom.under) over.push(<OverflowMarker key={`u-${size}`} x={estX0 - 2 * u} y={baseY - 10 * u} u={u} side="left" />);
+    if (geom.over) over.push(<OverflowMarker key={`o-${size}`} x={estX1 + 2 * u} y={baseY - 10 * u} u={u} side="right" />);
 
     const count = run?.count ?? 0;
-    let spread: React.ReactNode;
+    const title = count ? `${fmtInt(count)} sample${count === 1 ? '' : 's'} of ${fmtInt(size)}` : `Samples of ${fmtInt(size)}`;
+    let range: string | null = null;
     if (count >= 10) {
       const sorted = run!.sums.map((s) => s / size).sort((a, b) => a - b);
-      spread = (
-        <>
-          <div className="block-sub">Middle 95% of averages:</div>
-          <div className="block-readout small">
-            {fmt(quantileSorted(sorted, 0.025), 1)} to {fmt(quantileSorted(sorted, 0.975), 1)} days
-          </div>
-        </>
-      );
+      range = `${fmt(quantileSorted(sorted, 0.025), 1)} to ${fmt(quantileSorted(sorted, 0.975), 1)} days`;
     }
+    // The label block never spills out of its row: it drops lines to fit.
+    // Line heights: title 20 × 1.25, label 18 × 1.3, range 26 × 1.2 (px at u = 1).
+    const full = 81 * u;
+    const compact = 57 * u;
     html.push(
       <Block key={`lab-${size}`} x={estCard.x + pad} y={top - 2 * u} w={labelW}>
-        <div className="block-title">
-          {count ? `${fmtInt(count)} sample${count === 1 ? '' : 's'} of ${fmtInt(size)}` : `Samples of ${fmtInt(size)}`}
+        <div style={{ height: rowH, overflow: 'hidden' }}>
+          <div className="block-title">{title}</div>
+          {range && rowH >= full && <div className="block-sub">Middle 95% of averages:</div>}
+          {range && rowH >= compact && <div className="block-readout small">{range}</div>}
         </div>
-        {spread}
       </Block>,
     );
   });

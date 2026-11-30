@@ -65,11 +65,3 @@ export function Segmented<T extends string | number>({
     </div>
   );
 }
-
-export type Speed = 'slow' | 'normal' | 'fast';
-export const SPEEDS: readonly Speed[] = ['slow', 'normal', 'fast'];
-export const SPEED_LABEL: Record<Speed, string> = { slow: 'Slow', normal: 'Normal', fast: 'Fast' };
-
-export function SpeedControl({ value, onChange }: { value: Speed; onChange: (s: Speed) => void }) {
-  return <Segmented label="Speed" options={SPEEDS} value={value} onChange={onChange} format={(s) => SPEED_LABEL[s]} />;
-}

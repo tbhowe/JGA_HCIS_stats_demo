@@ -1,6 +1,6 @@
 import { scaleLinear } from 'd3-scale';
-import { useEffect, useMemo, useReducer, useState } from 'react';
-import { Button, Segmented, SpeedControl, SPEEDS, type Speed } from '../../components/Controls';
+import { useMemo, useReducer, useState } from 'react';
+import { Button } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type StageContent } from '../../components/Stage';
 import {
@@ -23,13 +23,11 @@ import { fmt, fmtInt, fmtPct, fmtSigned } from '../../engine/format';
 import { newSeed } from '../../engine/prng';
 import type { DifferenceRun } from '../../engine/simulate';
 import { seOfDifference, twoSidedNormalP } from '../../engine/stats';
-import { blurOnPointer } from '../../hooks/useShortcuts';
 import { useQuery } from '../../hooks/useQuery';
 import { useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
-import { DEFAULT_GAP, MANY, MAX_SIZE, MIN_SIZE, NullDistributionModel, PRESETS, presetFor } from './model';
+import { DEFAULT_GAP, DEFAULT_NA, DEFAULT_NB, MANY, MAX_SIZE, MIN_SIZE, NullDistributionModel } from './model';
 
-const RUN_INTERVAL: Record<Speed, number> = { slow: 900, normal: 450, fast: 40 };
 const DIFF_MIN = -1.5;
 const DIFF_MAX = 1.5;
 const BIN_WIDTH = 0.05; // edges at multiples of 0.05, so the default gap of 0.6 sits on an edge
@@ -38,22 +36,17 @@ export default function NullDistributionPage() {
   const q = useQuery();
   const u = useU();
   const [seed, setSeed] = useState(() => q.seed ?? newSeed());
-  const [sizes, setSizesState] = useState(() => ({
-    nA: q.int('na', undefined, MIN_SIZE, MAX_SIZE) ?? PRESETS[0].nA,
-    nB: q.int('nb', undefined, MIN_SIZE, MAX_SIZE) ?? PRESETS[0].nB,
+  // Sizes and our gap are fixed for the session; a link can set them.
+  const [sizes] = useState(() => ({
+    nA: q.int('na', undefined, MIN_SIZE, MAX_SIZE) ?? DEFAULT_NA,
+    nB: q.int('nb', undefined, MIN_SIZE, MAX_SIZE) ?? DEFAULT_NB,
   }));
-  const [gap, setGap] = useState<number>(() => q.num('obs', 0, 1.5) ?? DEFAULT_GAP);
+  const [gap] = useState<number>(() => q.num('obs', 0, 1.5) ?? DEFAULT_GAP);
   const [marked, setMarked] = useState<boolean>(() => q.bool('mark') ?? false);
   const [overlay, setOverlay] = useState<boolean>(() => q.bool('overlay') ?? false);
-  const [speed, setSpeed] = useState<Speed>(() => q.oneOf('speed', SPEEDS) ?? 'normal');
-  const [running, setRunning] = useState(false);
-  const model = useMemo(() => new NullDistributionModel(seed, sizes.nA, sizes.nB), [seed]);
+  const model = useMemo(() => new NullDistributionModel(seed, sizes.nA, sizes.nB), [seed, sizes]);
   const [, bump] = useReducer((x: number) => x + 1, 0);
 
-  const setSizes = (nA: number, nB: number) => {
-    model.setSizes(nA, nB);
-    setSizesState({ nA, nB });
-  };
   const repeatOne = () => {
     model.repeatOne();
     bump();
@@ -63,71 +56,36 @@ export default function NullDistributionPage() {
     bump();
   };
   const clear = () => {
-    setRunning(false);
     model.clear();
     bump();
   };
 
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      model.repeatOne();
-      bump();
-    }, RUN_INTERVAL[speed]);
-    return () => window.clearInterval(id);
-  }, [running, speed, model]);
-
   const shortcuts = {
     Space: repeatOne,
     m: repeatMany,
-    r: () => setRunning((v) => !v),
     c: clear,
     t: () => setOverlay((v) => !v),
     g: () => setMarked((v) => !v),
-    ...Object.fromEntries(PRESETS.map((p, i) => [String(i + 1), () => setSizes(p.nA, p.nB)])),
   };
-  const preset = presetFor(sizes.nA, sizes.nB);
 
   return (
     <PageShell
       title="The Null Distribution of a Difference"
       caption="Two random samples, repeated: the difference between their averages."
-      headerControls={<SpeedControl value={speed} onChange={setSpeed} />}
       seed={seed}
-      onNewSeed={() => {
-        setRunning(false);
-        setSeed(newSeed());
-      }}
+      onNewSeed={() => setSeed(newSeed())}
       shortcuts={shortcuts}
       help={[
         { keys: 'Space', action: 'Take one pair of samples' },
-        { keys: 'R', action: 'Run or pause continuous repeats' },
         { keys: 'M', action: `Add ${fmtInt(MANY)} repeats at once` },
-        { keys: 'C', action: 'Clear, including the earlier run' },
-        { keys: '1 to 3', action: 'Sample sizes ×1, ×2 or ×4 (keeps the earlier run as a faded ghost)' },
+        { keys: 'C', action: 'Clear' },
         { keys: 'G', action: 'Mark our gap, or hide it' },
         { keys: 'T', action: 'Show or hide the normal curve and its p-value' },
       ]}
       controls={
         <>
-          <Segmented
-            label=""
-            kbdHint="1–3"
-            options={PRESETS.map((p) => p.key)}
-            value={preset?.key ?? null}
-            onChange={(k) => {
-              const p = PRESETS.find((x) => x.key === k)!;
-              setSizes(p.nA, p.nB);
-            }}
-            format={(k) => PRESETS.find((x) => x.key === k)!.label}
-          />
-          <SizeField label="A" value={sizes.nA} onCommit={(v) => setSizes(v, sizes.nB)} />
-          <SizeField label="B" value={sizes.nB} onCommit={(v) => setSizes(sizes.nA, v)} />
           <Button primary kbd="Space" onClick={repeatOne}>
             Repeat
-          </Button>
-          <Button kbd="R" onClick={() => setRunning((v) => !v)} active={running}>
-            {running ? 'Pause' : 'Run'}
           </Button>
           <Button kbd="M" onClick={repeatMany}>
             Add {fmtInt(MANY)}
@@ -139,7 +97,6 @@ export default function NullDistributionPage() {
           <Button reveal active={marked} kbd="G" onClick={() => setMarked((v) => !v)}>
             Mark our gap
           </Button>
-          <GapField value={gap} onCommit={setGap} />
           <Button kbd="T" onClick={() => setOverlay((v) => !v)} active={overlay}>
             Curve
           </Button>
@@ -149,59 +106,6 @@ export default function NullDistributionPage() {
       <Stage render={(w, h) => renderNull(model, { gap, marked, overlay }, w, h, u)} />
     </PageShell>
   );
-}
-
-function SizeField({ label, value, onCommit }: { label: string; value: number; onCommit: (v: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = () => {
-    const v = Math.round(Number(text.replace(/,/g, '')));
-    if (Number.isFinite(v) && v >= MIN_SIZE && v <= MAX_SIZE) onCommit(v);
-    else setText(String(value));
-  };
-  return (
-    <label className="field">
-      {label}
-      <input
-        className="num-input"
-        inputMode="numeric"
-        value={text}
-        aria-label={`Size of sample ${label}`}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            commit();
-            e.currentTarget.blur();
-          }
-        }}
-      />
-    </label>
-  );
-}
-
-function GapField({ value, onCommit }: { value: number; onCommit: (v: number) => void }) {
-  return (
-    <input
-      className="num-input"
-      style={{ width: '3.6em' }}
-      type="number"
-      min={0}
-      max={1.5}
-      step={0.05}
-      value={value}
-      aria-label="Our gap in days"
-      onChange={(e) => {
-        const v = Number(e.target.value);
-        if (Number.isFinite(v) && v >= 0 && v <= 1.5) onCommit(v);
-      }}
-      onPointerUp={blurOnPointer}
-    />
-  );
-}
-
-function sizesText(run: DifferenceRun): string {
-  return `${fmtInt(run.nA)} and ${fmtInt(run.nB)}`;
 }
 
 function binIndices(run: DifferenceRun, bins: FixedBins): number[] {
@@ -293,7 +197,8 @@ function renderNull(
     html.push(
       <Block key="smp-readouts" x={rx} y={smpCard.y + pad - 4 * u} w={readW}>
         <div className="block-sub">Average of A</div>
-        <div className="block-readout small" style={{ color: C.teal }}>
+        <div className="block-readout small ink">
+          <span className="swatch" style={{ background: C.teal }} />
           {aAvg != null ? `${fmt(aAvg, 2)} days` : '–'}
         </div>
         <div className="block-sub">Average of B</div>
@@ -319,7 +224,6 @@ function renderNull(
   const plot: Rect = { x: x0, y: plotTop, w: x1 - x0, h: axisY - plotTop };
   const bins = makeFixedBins(DIFF_MIN, DIFF_MAX, BIN_WIDTH);
   const se = seOfDifference(run.nA, run.nB);
-  const ghost = model.ghost;
   const threshold = Math.abs(opts.gap) * run.denom - 1e-6;
   const geom = pileGeometry({
     plot,
@@ -328,16 +232,6 @@ function renderNull(
     itemBins: binIndices(run, bins),
     colour: C.teal,
     itemColour: opts.marked ? (i) => (Math.abs(run.nums[i]) >= threshold ? C.red : C.teal) : undefined,
-    ghost: ghost
-      ? {
-          bins,
-          counts: (() => {
-            const c = new Array(bins.count).fill(0);
-            for (const b of binIndices(ghost, bins)) if (b >= 0 && b < bins.count) c[b]++;
-            return c;
-          })(),
-        }
-      : null,
     dotMax: 16 * u,
     dotMin: 8 * u,
     gap: 2 * u,
@@ -357,8 +251,8 @@ function renderNull(
       </text>
     </g>,
   );
-  if (geom.under) over.push(<OverflowMarker key="d-under" x={x0 - 2 * u} y={axisY - 10 * u} u={u} side="left" text={`${geom.under} below`} />);
-  if (geom.over) over.push(<OverflowMarker key="d-over" x={x1 + 2 * u} y={axisY - 10 * u} u={u} side="right" text={`${geom.over} above`} />);
+  if (geom.under) over.push(<OverflowMarker key="d-under" x={x0 - 2 * u} y={axisY - 10 * u} u={u} side="left" />);
+  if (geom.over) over.push(<OverflowMarker key="d-over" x={x1 + 2 * u} y={axisY - 10 * u} u={u} side="right" />);
 
   over.push(
     <g key="zero">
@@ -386,32 +280,13 @@ function renderNull(
     );
   }
 
-  // Keys for the ghost and the curve, top right.
-  const keys: React.ReactNode[] = [];
   if (opts.overlay) {
-    keys.push(
-      <div key="curve" className="block-sub">
-        <span className="swatch" style={{ background: C.ink, height: '0.25em', verticalAlign: '0.25em' }} />
-        Normal curve
-      </div>,
-    );
-  }
-  if (ghost) {
-    keys.push(
-      <div key="now" className="block-sub">
-        <span className="swatch" style={{ background: C.teal }} />
-        Sizes {sizesText(run)}
-      </div>,
-      <div key="earlier" className="block-sub">
-        <span className="swatch" style={{ background: C.ghostFill, outline: `2px solid ${C.ghostLine}`, outlineOffset: '-2px' }} />
-        Earlier: {sizesText(ghost)}
-      </div>,
-    );
-  }
-  if (keys.length) {
     html.push(
-      <Block key="keys" x={x1 + 50 * u - 340 * u} y={diffCard.y + pad - 4 * u} w={340 * u} align="right">
-        {keys}
+      <Block key="keys" x={x1 + 50 * u - 300 * u} y={diffCard.y + pad - 4 * u} w={300 * u} align="right">
+        <div className="block-sub">
+          <span className="swatch" style={{ background: C.ink, height: '0.25em', verticalAlign: '0.25em' }} />
+          Normal curve
+        </div>
       </Block>,
     );
   }
@@ -451,7 +326,7 @@ function renderNull(
       )}
       {opts.overlay && (
         <div className="block-sub">
-          From the normal curve: p = <strong style={{ color: C.ink }}>{twoSidedNormalP(opts.gap, se).toFixed(3)}</strong>
+          Normal curve: <strong style={{ color: C.ink }}>p ≈ {formatP(twoSidedNormalP(opts.gap, se), Infinity)}</strong>
         </div>
       )}
     </Block>,

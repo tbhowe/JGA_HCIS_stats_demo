@@ -19,32 +19,31 @@ All three use one simulated GP practice: days from booking an appointment to bei
 | Setting | Pages | Values |
 |---|---|---|
 | `seed` | all | any whole number; the same seed and the same key presses give the same run |
-| `speed` | all | `slow`, `normal`, `fast` |
-| `n` | sampling | `20`, `50`, `200`, `1000` |
-| `n` | sampling-distribution | `2`, `10`, `50`, `200` |
-| `axis` | sampling-distribution | `wide` (0 to 30 days, the default) or `zoom` (0 to 15 days) |
+| `n` | sampling | `50` or `1000` |
+| `n` | sampling-distribution | `50` or `200` |
 | `overlay` | sampling-distribution, null-distribution | `1` to start with the normal curve on |
-| `na`, `nb` | null-distribution | sample sizes, 2 to 20,000 |
-| `obs` | null-distribution | our gap in days, 0 to 1.5 |
+| `na`, `nb` | null-distribution | sample sizes, 2 to 20,000 (default 510 and 1,970) |
+| `obs` | null-distribution | our gap in days, 0 to 1.5 (default 0.6) |
 | `mark` | null-distribution | `1` to start with our gap marked |
 
 Without `seed`, each page starts with a fresh random seed, shown in small text at the top right so a good run can be repeated.
 
 ## Keyboard shortcuts
 
-| Key | Action |
-|---|---|
-| Space | Draw once |
-| R | Demos 2 and 3: run or pause continuous drawing |
-| M | Add many at once (40 samples in Demo 1, 1,000 in Demos 2 and 3) |
-| C | Clear |
-| 1 to 4 | Sample-size presets (1 to 3 in Demo 3: ×1, ×2, ×4) |
-| T | Show or hide the overlays |
-| A | Demo 2: switch the axis between 0 to 30 days and 0 to 15 days |
-| G | Demo 3: mark our gap, or hide it |
-| P | Presenter mode: only the visuals and readouts |
-| ? | Show or hide the shortcut list |
-| Esc | Close the shortcut list, leave presenter mode |
+| Key | Demo 1 | Demo 2 | Demo 3 |
+|---|---|---|---|
+| Space | Draw a sample | Take a sample | Repeat: two new samples |
+| M | Draw 40 samples | Add 1,000 samples | Add 1,000 repeats |
+| R | | Run or pause (speeds up as it runs) | |
+| C | Clear | Clear | Clear |
+| 1, 2 | Sample size 50 or 1,000 | Sample size 50 or 200 | |
+| T | | Normal curve and 95% band | Normal curve and its p-value |
+| G | | | Mark our gap |
+| P | Presenter mode: only the visuals and readouts | | |
+| ? | Show or hide the shortcut list | | |
+| Esc | Close the shortcut list, leave presenter mode | | |
+
+P, ? and Esc work on every demo.
 
 ## Run locally
 

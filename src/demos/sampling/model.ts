@@ -1,7 +1,7 @@
 import { Prng } from '../../engine/prng';
 import { AverageRun, takeSample, takeSampleSums, type Sample } from '../../engine/simulate';
 
-export const SAMPLE_SIZES = [20, 50, 200, 1000] as const;
+export const SAMPLE_SIZES = [50, 1000] as const;
 export const DEFAULT_N = 50;
 export const MANY = 40;
 

@@ -306,45 +306,6 @@ input {
   background: var(--tint);
 }
 
-.num-input {
-  width: 4.4em;
-  height: 2.75rem;
-  padding: 0 0.4rem;
-  border: 2px solid var(--teal);
-  border-radius: 0.5rem;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.field {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.header-tools .segmented-label {
-  font-size: 1rem;
-  font-weight: 500;
-  color: var(--muted);
-}
-
-.header-tools .segmented-group {
-  border-width: 1.5px;
-  border-radius: 0.4rem;
-}
-
-.header-tools .segmented-group button {
-  height: 1.9rem;
-  padding: 0 0.6rem;
-  font-size: 1rem;
-  border-left-width: 1.5px;
-}
-
 /* ---------- Presenter mode ---------- */
 
 .page.presenter .page-header,

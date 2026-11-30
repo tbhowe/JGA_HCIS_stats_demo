@@ -15,12 +15,10 @@ interface Props {
   shortcuts: ShortcutMap;
   help: ShortcutHelp[];
   controls: ReactNode;
-  /** Extra controls in the header, such as speed. */
-  headerControls?: ReactNode;
   children: ReactNode;
 }
 
-export function PageShell({ title, caption, seed, onNewSeed, shortcuts, help, controls, headerControls, children }: Props) {
+export function PageShell({ title, caption, seed, onNewSeed, shortcuts, help, controls, children }: Props) {
   const [presenter, setPresenter] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
 
@@ -40,7 +38,6 @@ export function PageShell({ title, caption, seed, onNewSeed, shortcuts, help, co
         <div className="title-row">
           <h1 className="page-title">{title}</h1>
           <div className="header-tools">
-            {headerControls}
           <span className="seed">Seed {seed}</span>
           <button type="button" className="link-button" onClick={onNewSeed} onPointerUp={blurOnPointer}>
             New seed

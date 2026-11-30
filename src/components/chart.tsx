@@ -137,7 +137,7 @@ export function textWidth(s: string, px: number, bold = false): number {
 
 /** Bars of the population: share of appointments at each wait 0..maxDay. */
 export function PopulationBars({ x, y, maxDay, u, fill = C.teal }: { x: XScale; y: ScaleLinear<number, number>; maxDay: number; u: number; fill?: string }) {
-  const bw = Math.max(2 * u, (x(1) - x(0)) * 0.78);
+  const bw = barWidth(x(1) - x(0), u);
   const base = y(0);
   const bars = [];
   for (let k = 0; k <= maxDay; k++) {
@@ -174,41 +174,32 @@ export function SampleBars({
   fill?: string;
 }) {
   const { shares, over } = sampleShares(waits, maxDay);
-  const bw = Math.max(2 * u, (x(1) - x(0)) * 0.78);
+  const bw = barWidth(x(1) - x(0), u);
   const base = y(0);
   return (
     <g>
       {shares.map((s, k) =>
         s > 0 ? <rect key={k} x={x(k) - bw / 2} y={y(s)} width={bw} height={Math.max(1.5 * u, base - y(s))} fill={fill} /> : null,
       )}
-      {over > 0 && <OverflowMarker x={x(maxDay) + 6 * u} y={base - 8 * u} u={u} text={`${over} over ${maxDay}`} side="right" />}
+      {over > 0 && <OverflowMarker x={x(maxDay) + 8 * u} y={base - 8 * u} u={u} side="right" />}
     </g>
   );
 }
 
-/** A small arrow and count for values clipped at the axis edge. */
-export function OverflowMarker({ x, y, u, text, side }: { x: number; y: number; u: number; text: string; side: 'left' | 'right' }) {
+/** A small arrow at the axis edge for values clipped beyond it. */
+export function OverflowMarker({ x, y, u, side }: { x: number; y: number; u: number; side: 'left' | 'right' }) {
   const s = 7 * u;
   const tri =
     side === 'right'
       ? `M${x},${y - s} L${x + s * 1.3},${y} L${x},${y + s} Z`
       : `M${x},${y - s} L${x - s * 1.3},${y} L${x},${y + s} Z`;
-  return (
-    <g>
-      <path d={tri} fill={C.muted} />
-      <Label
-        x={side === 'right' ? x - 6 * u : x + 6 * u}
-        y={y + 6 * u}
-        u={u}
-        size={T.label}
-        weight={600}
-        fill={C.muted}
-        anchor={side === 'right' ? 'end' : 'start'}
-      >
-        {text}
-      </Label>
-    </g>
-  );
+  return <path d={tri} fill={C.muted} />;
+}
+
+/** Bar width for bars on a whole-day pitch: a small gap, or edge to edge when bars would be narrow. */
+export function barWidth(pitch: number, u: number): number {
+  const w = pitch * 0.78;
+  return w < 8 * u ? pitch : w;
 }
 
 /** Horizontal gridlines with share labels to the left. */
@@ -367,7 +358,8 @@ export function pileGeometry(s: PileSpec): PileGeom {
       });
     }
   } else if (mode === 'bars') {
-    const inset = Math.min(s.gap / 2, binPx * 0.12);
+    // A small gap between bars, or edge to edge when bars would be narrow.
+    const inset = binPx - s.gap < 8 * u ? 0 : s.gap / 2;
     for (let i = 0; i < bins.count; i++) {
       if (!counts[i]) continue;
       const lo = bins.lo(i);

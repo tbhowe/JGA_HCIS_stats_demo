@@ -1,31 +1,28 @@
 import { scaleLinear } from 'd3-scale';
-import { useEffect, useMemo, useReducer, useState } from 'react';
-import { Button, Segmented, SpeedControl, SPEEDS, type Speed } from '../../components/Controls';
+import { useMemo, useReducer, useState } from 'react';
+import { Button, Segmented } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type StageContent } from '../../components/Stage';
 import { Block, Bracket, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, normalPath, pileGeometry, textWidth, type Rect } from '../../components/chart';
 import { fragments, populationCard, sampleCard, sampleTitle } from '../../components/panels';
-import { makeSumGridBins, type SumGridBins } from '../../engine/bins';
+import type { SumGridBins } from '../../engine/bins';
 import { fmt, fmtInt } from '../../engine/format';
 import { TRUE_SD_DISPLAY } from '../../engine/population';
 import { newSeed } from '../../engine/prng';
 import type { AverageRun } from '../../engine/simulate';
 import { seOfAverage } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
+import { useRun } from '../../hooks/useRun';
 import { useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
-import { AXES, AXIS_MODES, DEFAULT_N, MANY, SAMPLE_SIZES, SamplingDistributionModel, averageBins, type AxisMode } from './model';
-
-const RUN_INTERVAL: Record<Speed, number> = { slow: 900, normal: 450, fast: 40 };
+import { AXIS, DEFAULT_N, MANY, SAMPLE_SIZES, SamplingDistributionModel, averageBins } from './model';
 
 export default function SamplingDistributionPage() {
   const q = useQuery();
   const u = useU();
   const [seed, setSeed] = useState(() => q.seed ?? newSeed());
   const [n, setN] = useState<number>(() => q.int('n', SAMPLE_SIZES) ?? DEFAULT_N);
-  const [axis, setAxis] = useState<AxisMode>(() => q.oneOf('axis', AXIS_MODES) ?? 'wide');
   const [overlays, setOverlays] = useState<boolean>(() => q.bool('overlay') ?? false);
-  const [speed, setSpeed] = useState<Speed>(() => q.oneOf('speed', SPEEDS) ?? 'normal');
   const [running, setRunning] = useState(false);
   const model = useMemo(() => new SamplingDistributionModel(seed, n), [seed]);
   const [, bump] = useReducer((x: number) => x + 1, 0);
@@ -48,14 +45,10 @@ export default function SamplingDistributionPage() {
     bump();
   };
 
-  useEffect(() => {
-    if (!running) return;
-    const id = window.setInterval(() => {
-      model.drawOne();
-      bump();
-    }, RUN_INTERVAL[speed]);
-    return () => window.clearInterval(id);
-  }, [running, speed, model]);
+  useRun(running, () => {
+    model.drawOne();
+    bump();
+  });
 
   const shortcuts = {
     Space: drawOne,
@@ -63,7 +56,6 @@ export default function SamplingDistributionPage() {
     r: () => setRunning((v) => !v),
     c: clear,
     t: () => setOverlays((v) => !v),
-    a: () => setAxis((v) => (v === 'wide' ? 'zoom' : 'wide')),
     ...Object.fromEntries(SAMPLE_SIZES.map((s, i) => [String(i + 1), () => changeN(s)])),
   };
 
@@ -71,7 +63,6 @@ export default function SamplingDistributionPage() {
     <PageShell
       title="Building the Sampling Distribution"
       caption="Averages of many random samples, piled up into a distribution."
-      headerControls={<SpeedControl value={speed} onChange={setSpeed} />}
       seed={seed}
       onNewSeed={() => {
         setRunning(false);
@@ -80,16 +71,15 @@ export default function SamplingDistributionPage() {
       shortcuts={shortcuts}
       help={[
         { keys: 'Space', action: 'Take one sample' },
-        { keys: 'R', action: 'Run or pause continuous sampling' },
+        { keys: 'R', action: 'Run or pause continuous sampling (it speeds up as it runs)' },
         { keys: 'M', action: `Add ${fmtInt(MANY)} samples at once` },
         { keys: 'C', action: 'Clear, including the earlier run' },
-        { keys: '1 to 4', action: 'Sample size: 2, 10, 50 or 200 (keeps the earlier run as a faded ghost)' },
-        { keys: 'T', action: 'Show or hide the normal curve and the 68% and 95% bands' },
-        { keys: 'A', action: 'Axis: 0 to 30 days, or zoomed to 0 to 15 days' },
+        { keys: '1 or 2', action: 'Sample size: 50 or 200 (keeps the earlier run as a faded ghost)' },
+        { keys: 'T', action: 'Show or hide the normal curve and the 95% band' },
       ]}
       controls={
         <>
-          <Segmented label="Sample size" kbdHint="1–4" options={SAMPLE_SIZES} value={n} onChange={changeN} format={fmtInt} />
+          <Segmented label="Sample size" kbdHint="1–2" options={SAMPLE_SIZES} value={n} onChange={changeN} format={fmtInt} />
           <Button primary kbd="Space" onClick={drawOne}>
             Take a sample
           </Button>
@@ -103,14 +93,13 @@ export default function SamplingDistributionPage() {
             Clear
           </Button>
           <span className="spacer" />
-          <Segmented label="Axis" kbdHint="A" options={AXIS_MODES} value={axis} onChange={setAxis} format={(m) => AXES[m].label} />
           <Button kbd="T" onClick={() => setOverlays((v) => !v)} active={overlays}>
             Curve
           </Button>
         </>
       }
     >
-      <Stage render={(w, h) => renderSamplingDistribution(model, axis, overlays, w, h, u)} />
+      <Stage render={(w, h) => renderSamplingDistribution(model, overlays, w, h, u)} />
     </PageShell>
   );
 }
@@ -124,7 +113,7 @@ function countsOf(run: AverageRun, bins: SumGridBins): number[] {
   return c;
 }
 
-function renderSamplingDistribution(model: SamplingDistributionModel, axis: AxisMode, overlays: boolean, W: number, H: number, u: number): StageContent {
+function renderSamplingDistribution(model: SamplingDistributionModel, overlays: boolean, W: number, H: number, u: number): StageContent {
   const gap = 14 * u;
   const pad = 14 * u;
   const topH = Math.round(H * 0.38);
@@ -132,7 +121,7 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
   const popCard: Rect = { x: 0, y: 0, w: cardW, h: topH };
   const smpCard: Rect = { x: cardW + gap, y: 0, w: cardW, h: topH };
   const distCard: Rect = { x: 0, y: topH + gap, w: W, h: H - topH - gap };
-  const maxDay = 30;
+  const maxDay = 30; // the sample panel stays on 0 to 30 days
   const run = model.run;
   const n = run.n;
   const se = seOfAverage(n);
@@ -150,30 +139,25 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
   });
 
   // ---- The sampling distribution ----
-  const a = AXES[axis];
+  const a = AXIS;
   const labelW = 280 * u;
   const x0 = distCard.x + pad + labelW + 18 * u;
   const x1 = distCard.x + distCard.w - 60 * u;
   const x = scaleLinear().domain([a.min, a.max]).range([x0, x1]);
-  const bandsH = overlays ? 74 * u : 0;
+  const bandsH = overlays ? 44 * u : 0;
   const axisY = distCard.y + distCard.h - pad - 30 * u - bandsH;
   const plotTop = distCard.y + pad + 40 * u;
   const plot: Rect = { x: x0, y: plotTop, w: x1 - x0, h: axisY - plotTop };
 
-  const bins = averageBins(n, axis);
+  const bins = averageBins(n);
   const itemBins = run.sums.map((s) => bins.indexOfSum(s));
   const ghost = model.ghost;
-  const ghostBins = ghost ? averageBins(ghost.n, axis) : null;
-  // The first few averages stack as full-size dots in their own columns; the
-  // histogram bins are too narrow for a readable dot.
-  const dotBins = makeSumGridBins(n, a.min, a.max, (16 * u) / ((x1 - x0) / (a.max - a.min)), 'any');
+  const ghostBins = ghost ? averageBins(ghost.n) : null;
   const geom = pileGeometry({
     plot,
     x,
     bins,
     itemBins,
-    dotBins,
-    itemDotBins: run.sums.map((s) => dotBins.indexOfSum(s)),
     colour: C.teal,
     ghost: ghost && ghostBins ? { bins: ghostBins, counts: countsOf(ghost, ghostBins) } : null,
     dotMax: 16 * u,
@@ -195,8 +179,8 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
       </text>
     </g>,
   );
-  if (geom.under) over.push(<OverflowMarker key="dist-under" x={x0 - 2 * u} y={axisY - 10 * u} u={u} side="left" text={`${fmtInt(geom.under)} below ${a.ticks[0]}`} />);
-  if (geom.over) over.push(<OverflowMarker key="dist-over" x={x1 + 2 * u} y={axisY - 10 * u} u={u} side="right" text={`${fmtInt(geom.over)} above ${a.ticks[a.ticks.length - 1]}`} />);
+  if (geom.under) over.push(<OverflowMarker key="dist-under" x={x0 - 2 * u} y={axisY - 10 * u} u={u} side="left" />);
+  if (geom.over) over.push(<OverflowMarker key="dist-over" x={x1 + 2 * u} y={axisY - 10 * u} u={u} side="right" />);
 
   // True average.
   over.push(
@@ -214,8 +198,7 @@ function renderSamplingDistribution(model: SamplingDistributionModel, axis: Axis
       over.push(<path key="normal" d={normalPath(x, geom, run.count, 5, se, a.min, a.max)} fill="none" stroke={C.red} strokeWidth={3 * u} strokeLinejoin="round" />);
     }
     const bands = [
-      { k: 1, y: axisY + 50 * u, text: '68%: within 1 SE', bold: false },
-      { k: 1.96, y: axisY + 82 * u, text: '95%: within 1.96 SEs', bold: true },
+      { k: 1.96, y: axisY + 52 * u, text: '95% of averages: within 1.96 SEs', bold: true },
     ];
     for (const b of bands) {
       const xa = x(Math.max(a.min, 5 - b.k * se));
