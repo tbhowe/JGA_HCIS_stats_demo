@@ -1,53 +1,160 @@
 import { scaleLinear } from 'd3-scale';
-import { useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { T_MS, useAnimator, type Point } from '../../anim/animator';
+import { panelPicks, playBatch } from '../../anim/batch';
 import { Button, Segmented } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type StageContent } from '../../components/Stage';
-import { Block, Bracket, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, normalPath, pileGeometry, textWidth, type Rect } from '../../components/chart';
-import { fragments, populationCard, sampleCard, sampleTitle } from '../../components/panels';
+import { GHOST_LINE_W, Block, Bracket, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, normalPath, pileGeometry, textWidth, type Rect } from '../../components/chart';
+import { AVG_DOT_R, fragments, populationCard, sampleCard, sampleTitle } from '../../components/panels';
 import { makeSumGridBins, type SumGridBins } from '../../engine/bins';
 import { fmt, fmtInt } from '../../engine/format';
 import { TRUE_SD_DISPLAY } from '../../engine/population';
 import { newSeed } from '../../engine/prng';
-import type { AverageRun } from '../../engine/simulate';
+import type { AverageRun, Sample } from '../../engine/simulate';
 import { seOfAverage } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
 import { useRun } from '../../hooks/useRun';
-import { useU } from '../../hooks/useUi';
+import { usePrefersReducedMotion, useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
 import { AXIS, DEFAULT_N, MANY, SAMPLE_SIZES, SamplingDistributionModel, averageBins } from './model';
+
+interface View {
+  /** How many of the run's averages have landed. */
+  visible: number;
+  sample: Sample | null;
+  growKey: number | null;
+  avgShown: boolean;
+  /** When the sample panel last changed, for the three-a-second limit. */
+  lastPanel: number;
+}
+
+interface Layout {
+  from: (avg: number) => Point | null;
+  slot: (i: number) => Point | null;
+}
+
+const freshView = (): View => ({ visible: 0, sample: null, growKey: null, avgShown: false, lastPanel: -Infinity });
 
 export default function SamplingDistributionPage() {
   const q = useQuery();
   const u = useU();
+  const reduced = usePrefersReducedMotion();
   const [seed, setSeed] = useState(() => q.seed ?? newSeed());
   const [n, setN] = useState<number>(() => q.int('n', SAMPLE_SIZES) ?? DEFAULT_N);
   const [overlays, setOverlays] = useState<boolean>(() => q.bool('overlay') ?? false);
   const [running, setRunning] = useState(false);
   const model = useMemo(() => new SamplingDistributionModel(seed, n), [seed]);
   const [, bump] = useReducer((x: number) => x + 1, 0);
+  const anim = useAnimator(u, reduced);
+  const view = useRef<View>(freshView());
+  const layout = useRef<Layout>({ from: () => null, slot: () => null });
+  const growCounter = useRef(0);
+
+  useEffect(() => {
+    anim.clear();
+    view.current = freshView();
+    bump();
+  }, [model, anim]);
+
+  const reveal = (count: number) => {
+    const v = view.current;
+    if (count > v.visible) {
+      v.visible = Math.min(count, model.run.count);
+      bump();
+    }
+  };
+
+  const showPanel = (sample: Sample, grow: boolean) => {
+    const v = view.current;
+    v.sample = sample;
+    v.growKey = grow ? ++growCounter.current : null;
+    v.avgShown = !grow || reduced;
+    v.lastPanel = anim.now();
+    bump();
+  };
+
+  /** Queue one drop of the average of `sample` into slot `index`. Returns its launch time. */
+  const launch = (sample: Sample, index: number, desired: number): number => {
+    const t = anim.reserveLaunch(desired);
+    const avg = sample.sum / sample.n;
+    const run = model.run;
+    anim.fly({
+      delay: t - anim.now(),
+      colour: C.teal,
+      from: () => layout.current.from(avg),
+      to: () => (model.run === run ? layout.current.slot(index) : null),
+      onLand: () => {
+        if (model.run === run) reveal(index + 1);
+      },
+    });
+    return t;
+  };
+
+  const drawOne = () => {
+    const { sample, index } = model.drawOne();
+    const now = anim.now();
+    showPanel(sample, true);
+    if (reduced) {
+      launch(sample, index, now);
+      return;
+    }
+    // The waits grow in, then the average appears, then it drops.
+    anim.after(T_MS.waits, () => {
+      if (view.current.sample === sample) {
+        view.current.avgShown = true;
+        bump();
+      }
+    });
+    launch(sample, index, now + T_MS.waits + T_MS.avgHold);
+  };
+
+  const drawMany = () => {
+    const picks = panelPicks(MANY);
+    const { first, samples } = model.drawMany(MANY, picks);
+    playBatch(anim, {
+      count: MANY,
+      picks,
+      launch: (k, desired) => {
+        // Batch samples without kept waits still drop from their own average.
+        const s = samples.get(k);
+        const sum = model.run.sums[first + k];
+        return launch(s ?? { n: model.run.n, sum, waits: new Int32Array(0) }, first + k, desired);
+      },
+      showPanel: (k) => showPanel(samples.get(k)!, false),
+      revealTo: (m) => reveal(first + m),
+    });
+  };
+
+  const stop = () => {
+    setRunning(false);
+    anim.clear();
+    // Anything still in the air lands at once.
+    view.current.visible = model.run.count;
+  };
 
   const changeN = (v: number) => {
+    if (v === model.run.n) return;
+    stop();
     model.setN(v);
+    view.current = { ...freshView() };
     setN(v);
-  };
-  const drawOne = () => {
-    model.drawOne();
-    bump();
-  };
-  const drawMany = () => {
-    model.drawMany();
-    bump();
-  };
-  const clear = () => {
-    setRunning(false);
-    model.clear();
     bump();
   };
 
-  useRun(running, () => {
-    model.drawOne();
+  const clear = () => {
+    stop();
+    model.clear();
+    view.current = freshView();
     bump();
+  };
+
+  // Continuous run: each sample drops straight away; the sample panel follows about three times a second.
+  useRun(running, () => {
+    const { sample, index } = model.drawOne();
+    const now = anim.now();
+    launch(sample, index, now);
+    if (now - view.current.lastPanel >= T_MS.panel) showPanel(sample, false);
   });
 
   const shortcuts = {
@@ -65,7 +172,7 @@ export default function SamplingDistributionPage() {
       caption="Averages of many random samples, piled up into a distribution."
       seed={seed}
       onNewSeed={() => {
-        setRunning(false);
+        stop();
         setSeed(newSeed());
       }}
       shortcuts={shortcuts}
@@ -99,7 +206,12 @@ export default function SamplingDistributionPage() {
         </>
       }
     >
-      <Stage render={(w, h) => renderSamplingDistribution(model, overlays, w, h, u)} />
+      <Stage
+        render={(w, h) => renderSamplingDistribution(model, view.current, layout.current, overlays, w, h, u)}
+        flightCanvas={(el) => {
+          anim.canvas = el;
+        }}
+      />
     </PageShell>
   );
 }
@@ -113,7 +225,15 @@ function countsOf(run: AverageRun, bins: SumGridBins): number[] {
   return c;
 }
 
-function renderSamplingDistribution(model: SamplingDistributionModel, overlays: boolean, W: number, H: number, u: number): StageContent {
+function renderSamplingDistribution(
+  model: SamplingDistributionModel,
+  view: View,
+  layout: Layout,
+  overlays: boolean,
+  W: number,
+  H: number,
+  u: number,
+): StageContent {
   const gap = 14 * u;
   const pad = 14 * u;
   const topH = Math.round(H * 0.38);
@@ -129,14 +249,18 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
   const f = fragments();
   const { under, over, html } = f;
   populationCard(f, { card: popCard, u, maxDay, title: 'The population' });
-  sampleCard(f, {
+  const smp = sampleCard(f, {
     key: 'smp',
     card: smpCard,
     u,
     maxDay,
-    title: sampleTitle(model.latest?.n ?? null),
-    waits: model.latest?.waits ?? null,
+    title: sampleTitle(view.sample?.n ?? null),
+    waits: view.sample?.waits ?? null,
+    growKey: view.growKey,
+    showAverage: view.avgShown,
   });
+  layout.from = (avg) => ({ x: smp.x(Math.min(avg, maxDay)), y: smp.plot.y + smp.plot.h, r: AVG_DOT_R * u });
+  const visible = Math.min(view.visible, run.count);
 
   // ---- The sampling distribution ----
   const a = AXIS;
@@ -159,6 +283,7 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
     x,
     bins,
     itemBins,
+    visible,
     colour: C.teal,
     ghost: ghost && ghostBins ? { bins: ghostBins, counts: countsOf(ghost, ghostBins), total: ghost.count } : null,
     dotMax: 16 * u,
@@ -169,6 +294,7 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
     highlightLast: true,
     u,
   });
+  layout.slot = (i) => geom.slots[i] ?? null;
 
   under.push(
     <g key="dist">
@@ -195,8 +321,8 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
 
   // Overlays: the normal curve with SD = SE, and the 68% and 95% bands.
   if (overlays) {
-    if (run.count) {
-      over.push(<path key="normal" d={normalPath(x, geom, run.count, 5, se, a.min, a.max)} fill="none" stroke={C.red} strokeWidth={3 * u} strokeLinejoin="round" />);
+    if (visible) {
+      over.push(<path key="normal" d={normalPath(x, geom, visible, 5, se, a.min, a.max)} fill="none" stroke={C.red} strokeWidth={3 * u} strokeLinejoin="round" />);
     }
     const bands = [
       { k: 1.96, y: axisY + 52 * u, text: '95% of averages: within 1.96 SEs', bold: true },
@@ -244,7 +370,11 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
         <div className="block-sub">
           <span
             className="swatch"
-            style={{ background: geom.ghostFilled ? C.ghostFill : 'transparent', outline: `2px solid ${C.ghostLine}`, outlineOffset: '-2px' }}
+            style={{
+              background: geom.ghostFilled ? C.ghostFill : 'transparent',
+              outline: `${GHOST_LINE_W * u}px solid ${C.ghostLine}`,
+              outlineOffset: `${-GHOST_LINE_W * u}px`,
+            }}
           />
           Earlier: samples of {fmtInt(ghost.n)}
         </div>
@@ -253,7 +383,19 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
   }
 
   // Readouts.
-  const count = run.count;
+  const count = visible;
+  let mean = NaN;
+  let sd = NaN;
+  if (count) {
+    let m = 0;
+    for (let i = 0; i < count; i++) m += run.sums[i] / n;
+    mean = m / count;
+    if (count > 1) {
+      let ss = 0;
+      for (let i = 0; i < count; i++) ss += (run.sums[i] / n - mean) ** 2;
+      sd = Math.sqrt(ss / (count - 1));
+    }
+  }
   html.push(
     <Block key="dist-title" x={distCard.x + pad} y={distCard.y + pad - 4 * u} w={labelW}>
       <div className="block-title">Sampling distribution</div>
@@ -264,9 +406,9 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
       </div>
       <div className="block-gap" />
       <div className="block-sub">Average of the averages</div>
-      <div className="block-readout small">{count ? `${fmt(run.stats.mean, 2)} days` : '–'}</div>
+      <div className="block-readout small">{count ? `${fmt(mean, 2)} days` : '–'}</div>
       <div className="block-sub">SD of the averages</div>
-      <div className="block-readout small">{count > 1 ? `${fmt(run.stats.sd, 2)} days` : '–'}</div>
+      <div className="block-readout small">{count > 1 ? `${fmt(sd, 2)} days` : '–'}</div>
       <div className="block-sub">
         SE from the formula: {TRUE_SD_DISPLAY} ÷ √{n}
       </div>

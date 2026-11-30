@@ -1,6 +1,7 @@
 import { makeSumGridBins, type SumGridBins } from '../../engine/bins';
 import { Prng } from '../../engine/prng';
-import { AverageRun, takeSample, takeSampleSums, type Sample } from '../../engine/simulate';
+import { drawSampleSum } from '../../engine/population';
+import { AverageRun, takeSample, type Sample } from '../../engine/simulate';
 
 export const SAMPLE_SIZES = [50, 200] as const;
 export const DEFAULT_N = 50;
@@ -35,16 +36,32 @@ export class SamplingDistributionModel {
     this.latest = null;
   }
 
-  drawOne(): void {
+  /** One sample. Returns it with its index in the run. */
+  drawOne(): { sample: Sample; index: number } {
     const s = takeSample(this.rng, this.run.n);
     this.run.push(s.sum);
     this.latest = s;
+    return { sample: s, index: this.run.count - 1 };
   }
 
-  drawMany(count = MANY): void {
-    const { sums, last } = takeSampleSums(this.rng, this.run.n, count);
-    for (const s of sums) this.run.push(s);
-    this.latest = last;
+  /**
+   * `count` samples. Full waits are kept only for the batch positions in
+   * `keep` (for the sample panel) and the last; the stream is used exactly as
+   * for `count` single draws.
+   */
+  drawMany(count = MANY, keep: Set<number> = new Set()): { first: number; samples: Map<number, Sample> } {
+    const first = this.run.count;
+    const samples = new Map<number, Sample>();
+    const n = this.run.n;
+    for (let k = 0; k < count; k++) {
+      if (keep.has(k) || k === count - 1) {
+        const s = takeSample(this.rng, n);
+        samples.set(k, s);
+        this.run.push(s.sum);
+        this.latest = s;
+      } else this.run.push(drawSampleSum(this.rng, n));
+    }
+    return { first, samples };
   }
 
   clear(): void {

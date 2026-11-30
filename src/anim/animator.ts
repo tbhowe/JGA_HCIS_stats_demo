@@ -56,6 +56,7 @@ interface Flight extends FlightSpec {
 export class Animator {
   private flights: Flight[] = [];
   private events: Array<{ t: number; fn: () => void }> = [];
+  private tweens: Array<{ start: number; ms: number; fn: (p: number) => void }> = [];
   private raf = 0;
   private lastLaunch = 0;
   canvas: HTMLCanvasElement | null = null;
@@ -70,6 +71,12 @@ export class Animator {
   after(ms: number, fn: () => void): void {
     this.events.push({ t: this.now() + ms, fn });
     this.events.sort((a, b) => a.t - b.t);
+    this.kick();
+  }
+
+  /** Call fn(p) every frame for ms, with p running from 0 to 1 (eased). ms = 0 calls fn(1) once. */
+  ramp(ms: number, fn: (p: number) => void): void {
+    this.tweens.push({ start: this.now(), ms, fn });
     this.kick();
   }
 
@@ -96,6 +103,7 @@ export class Animator {
   clear(): void {
     this.flights = [];
     this.events = [];
+    this.tweens = [];
     this.lastLaunch = 0;
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
@@ -111,8 +119,17 @@ export class Animator {
   private loop = (now: number) => {
     this.raf = 0;
     while (this.events.length && this.events[0].t <= now) this.events.shift()!.fn();
+    if (this.tweens.length) {
+      const live = this.tweens;
+      this.tweens = [];
+      for (const tw of live) {
+        const p = tw.ms > 0 ? Math.min(1, (now - tw.start) / tw.ms) : 1;
+        tw.fn(easeSinInOut(p));
+        if (p < 1) this.tweens.push(tw);
+      }
+    }
     this.paint(now);
-    if (this.flights.length || this.events.length) this.kick();
+    if (this.flights.length || this.events.length || this.tweens.length) this.kick();
     else setBusy(false);
   };
 

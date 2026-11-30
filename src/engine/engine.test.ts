@@ -351,3 +351,23 @@ describe('Formatting', () => {
     expect(fmtTick(0)).toBe('0');
   });
 });
+
+describe('Batch draws with kept waits use the stream like single draws', () => {
+  it('Demo 3: repeatMany with kept pairs gives the same differences as repeated repeatOne', async () => {
+    const { NullDistributionModel } = await import('../demos/null-distribution/model');
+    const a = new NullDistributionModel(11, 510, 1970);
+    const b = new NullDistributionModel(11, 510, 1970);
+    a.repeatMany(300, new Set([0, 12, 24]));
+    for (let i = 0; i < 300; i++) b.repeatOne();
+    expect(a.run.nums).toEqual(b.run.nums);
+  });
+
+  it('Demo 2: drawMany with kept samples gives the same averages as repeated drawOne', async () => {
+    const { SamplingDistributionModel } = await import('../demos/sampling-distribution/model');
+    const a = new SamplingDistributionModel(12, 50);
+    const b = new SamplingDistributionModel(12, 50);
+    a.drawMany(300, new Set([0, 12, 24]));
+    for (let i = 0; i < 300; i++) b.drawOne();
+    expect(a.run.sums).toEqual(b.run.sums);
+  });
+});

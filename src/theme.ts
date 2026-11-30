@@ -11,9 +11,10 @@ export const C = {
   card: '#F4F2EC',
   tint: '#E8F0F2',
   white: '#FFFFFF',
-  /** Faded copy of an earlier run: a flat pale fill with a mid outline, no transparency. */
+  /** Faded copy of an earlier run: a flat pale fill, no transparency. */
   ghostFill: '#D2DDE1',
-  ghostLine: '#7E959E',
+  /** The ghost's outline: about 4:1 against the card, still well short of the teal pile. */
+  ghostLine: '#5F7782',
   /** Red tails, as a flat pale fill behind red bars where needed. */
   redPale: '#F2C9C0',
 } as const;

@@ -1,5 +1,7 @@
 import { scaleLinear } from 'd3-scale';
-import { useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { T_MS, useAnimator, type Point } from '../../anim/animator';
+import { panelPicks, playBatch } from '../../anim/batch';
 import { Button } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type StageContent } from '../../components/Stage';
@@ -17,14 +19,14 @@ import {
   sampleShares,
   type Rect,
 } from '../../components/chart';
-import { fragments, populationCard } from '../../components/panels';
+import { AVG_DOT_R, fragments, populationCard } from '../../components/panels';
 import { makeFixedBins, type FixedBins } from '../../engine/bins';
 import { fmt, fmtInt, fmtPct, fmtSigned } from '../../engine/format';
 import { newSeed } from '../../engine/prng';
-import type { DifferenceRun } from '../../engine/simulate';
+import type { DifferenceRun, Pair } from '../../engine/simulate';
 import { seOfDifference, twoSidedNormalP } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
-import { useU } from '../../hooks/useUi';
+import { usePrefersReducedMotion, useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
 import { DEFAULT_GAP, DEFAULT_NA, DEFAULT_NB, MANY, MAX_SIZE, MIN_SIZE, NullDistributionModel } from './model';
 
@@ -32,9 +34,26 @@ const DIFF_MIN = -1.5;
 const DIFF_MAX = 1.5;
 const BIN_WIDTH = 0.05; // edges at multiples of 0.05, so the default gap of 0.6 sits on an edge
 
+interface View {
+  /** How many of the run's differences have landed. */
+  visible: number;
+  pair: Pair | null;
+  growKey: number | null;
+  avgShown: boolean;
+}
+
+interface Layout {
+  /** Just under the difference readout: where a drop starts. */
+  from: () => Point | null;
+  slot: (i: number) => Point | null;
+}
+
+const freshView = (): View => ({ visible: 0, pair: null, growKey: null, avgShown: false });
+
 export default function NullDistributionPage() {
   const q = useQuery();
   const u = useU();
+  const reduced = usePrefersReducedMotion();
   const [seed, setSeed] = useState(() => q.seed ?? newSeed());
   // Sizes and our gap are fixed for the session; a link can set them.
   const [sizes] = useState(() => ({
@@ -46,17 +65,85 @@ export default function NullDistributionPage() {
   const [overlay, setOverlay] = useState<boolean>(() => q.bool('overlay') ?? false);
   const model = useMemo(() => new NullDistributionModel(seed, sizes.nA, sizes.nB), [seed, sizes]);
   const [, bump] = useReducer((x: number) => x + 1, 0);
+  const anim = useAnimator(u, reduced);
+  const view = useRef<View>(freshView());
+  const layout = useRef<Layout>({ from: () => null, slot: () => null });
+  const growCounter = useRef(0);
+  const markedRef = useRef(marked);
+  markedRef.current = marked;
+
+  useEffect(() => {
+    anim.clear();
+    view.current = freshView();
+    bump();
+  }, [model, anim]);
+
+  const reveal = (count: number) => {
+    const v = view.current;
+    if (count > v.visible) {
+      v.visible = Math.min(count, model.run.count);
+      bump();
+    }
+  };
+
+  const showPanel = (pair: Pair, grow: boolean) => {
+    const v = view.current;
+    v.pair = pair;
+    v.growKey = grow ? ++growCounter.current : null;
+    v.avgShown = !grow || reduced;
+    bump();
+  };
+
+  /** Queue one drop of difference `index`. Returns its launch time. */
+  const launch = (index: number, desired: number): number => {
+    const t = anim.reserveLaunch(desired);
+    const run = model.run;
+    anim.fly({
+      delay: t - anim.now(),
+      colour: markedRef.current && run.isAtLeast(index, gap) ? C.red : C.teal,
+      from: () => layout.current.from(),
+      to: () => (model.run === run ? layout.current.slot(index) : null),
+      onLand: () => {
+        if (model.run === run) reveal(index + 1);
+      },
+    });
+    return t;
+  };
 
   const repeatOne = () => {
-    model.repeatOne();
-    bump();
+    const { pair, index } = model.repeatOne();
+    const now = anim.now();
+    showPanel(pair, true);
+    if (reduced) {
+      launch(index, now);
+      return;
+    }
+    // Both samples grow in, then their averages and the difference appear, then it drops.
+    anim.after(T_MS.waits, () => {
+      if (view.current.pair === pair) {
+        view.current.avgShown = true;
+        bump();
+      }
+    });
+    launch(index, now + T_MS.waits + T_MS.avgHold);
   };
+
   const repeatMany = () => {
-    model.repeatMany();
-    bump();
+    const picks = panelPicks(MANY);
+    const { first, pairs } = model.repeatMany(MANY, picks);
+    playBatch(anim, {
+      count: MANY,
+      picks,
+      launch: (k, desired) => launch(first + k, desired),
+      showPanel: (k) => showPanel(pairs.get(k)!, false),
+      revealTo: (m) => reveal(first + m),
+    });
   };
+
   const clear = () => {
+    anim.clear();
     model.clear();
+    view.current = freshView();
     bump();
   };
 
@@ -103,7 +190,12 @@ export default function NullDistributionPage() {
         </>
       }
     >
-      <Stage render={(w, h) => renderNull(model, { gap, marked, overlay }, w, h, u)} />
+      <Stage
+        render={(w, h) => renderNull(model, view.current, layout.current, { gap, marked, overlay }, w, h, u)}
+        flightCanvas={(el) => {
+          anim.canvas = el;
+        }}
+      />
     </PageShell>
   );
 }
@@ -114,6 +206,8 @@ function binIndices(run: DifferenceRun, bins: FixedBins): number[] {
 
 function renderNull(
   model: NullDistributionModel,
+  view: View,
+  layout: Layout,
   opts: { gap: number; marked: boolean; overlay: boolean },
   W: number,
   H: number,
@@ -128,7 +222,9 @@ function renderNull(
   const diffCard: Rect = { x: 0, y: topH + gap, w: W, h: H - topH - gap };
   const maxDay = 40;
   const run = model.run;
-  const latest = model.latest;
+  const latest = view.pair;
+  const visible = Math.min(view.visible, run.count);
+  const grow = view.growKey;
 
   const f = fragments();
   const { under, over, html } = f;
@@ -165,13 +261,28 @@ function renderNull(
       under.push(
         <g key={`row-${r.key}`}>
           <line x1={px0} x2={px1} y1={base} y2={base} stroke={C.axis} strokeWidth={2 * u} />
-          {r.sample && <SampleBars waits={r.sample.waits} x={x} y={y} maxDay={maxDay} u={u} fill={r.colour} />}
+          {r.sample && (
+            <g key={`bars-${grow ?? ''}`} className={grow != null ? 'grow' : undefined}>
+              <SampleBars waits={r.sample.waits} x={x} y={y} maxDay={maxDay} u={u} fill={r.colour} />
+            </g>
+          )}
         </g>,
       );
-      const avg = r.sample ? r.sample.sum / r.n : null;
+      const avg = r.sample && view.avgShown ? r.sample.sum / r.n : null;
       avgs.push(avg);
       if (avg != null) {
-        over.push(<circle key={`avg-${r.key}`} cx={x(Math.min(avg, maxDay))} cy={base} r={10 * u} fill={r.colour} stroke={C.white} strokeWidth={3 * u} />);
+        over.push(
+          <circle
+            key={`avg-${r.key}-${grow ?? ''}`}
+            className={grow != null ? 'pop' : undefined}
+            cx={x(Math.min(avg, maxDay))}
+            cy={base}
+            r={10 * u}
+            fill={r.colour}
+            stroke={C.white}
+            strokeWidth={3 * u}
+          />,
+        );
       }
       html.push(
         <Block key={`lab-${r.key}`} x={px1 + unitW - 420 * u} y={top - 4 * u} w={420 * u} align="right">
@@ -194,24 +305,32 @@ function renderNull(
     const diffNow = aAvg != null && bAvg != null ? aAvg - bAvg : null;
     const rx = smpCard.x + smpCard.w - pad - readW;
     under.push(<line key="smp-divider" x1={rx - 14 * u} x2={rx - 14 * u} y1={smpCard.y + pad} y2={smpCard.y + smpCard.h - pad} stroke={C.grid} strokeWidth={2 * u} />);
+    // While a new pair's bars grow in, the numbers wait; then they fade in.
+    const pending = latest != null && !view.avgShown;
+    const value = (v: number | null, text: (v: number) => string) =>
+      pending ? '\u00a0' : v != null ? <span key={`v-${grow ?? ''}`} className={grow != null ? 'fade-in' : undefined}>{text(v)}</span> : '–';
+    const blockTop = smpCard.y + pad - 4 * u;
     html.push(
-      <Block key="smp-readouts" x={rx} y={smpCard.y + pad - 4 * u} w={readW}>
+      <Block key="smp-readouts" x={rx} y={blockTop} w={readW}>
         <div className="block-sub">Average of A</div>
         <div className="block-readout small ink">
           <span className="swatch" style={{ background: C.teal }} />
-          {aAvg != null ? `${fmt(aAvg, 2)} days` : '–'}
+          {value(aAvg, (v) => `${fmt(v, 2)} days`)}
         </div>
         <div className="block-sub">Average of B</div>
         <div className="block-readout small ink">
           <span className="swatch" style={{ background: C.blue }} />
-          {bAvg != null ? `${fmt(bAvg, 2)} days` : '–'}
+          {value(bAvg, (v) => `${fmt(v, 2)} days`)}
         </div>
         <div className="block-sub" style={{ color: C.ink, fontWeight: 600 }}>
           Difference, A minus B
         </div>
-        <div className="block-readout ink">{diffNow != null ? `${fmtSigned(diffNow, 2)} days` : '–'}</div>
+        <div className="block-readout ink">{value(diffNow, (v) => `${fmtSigned(v, 2)} days`)}</div>
       </Block>,
     );
+    // Line heights of the block above (px at u = 1): 3 labels at 23.4, 2 values at 31.2, then the 36 px difference.
+    const diffY = blockTop + (3 * 23.4 + 2 * 31.2 + 18) * u;
+    layout.from = () => ({ x: rx + 90 * u, y: diffY + 30 * u, r: AVG_DOT_R * u });
   }
 
   // ---- The differences ----
@@ -224,14 +343,14 @@ function renderNull(
   const plot: Rect = { x: x0, y: plotTop, w: x1 - x0, h: axisY - plotTop };
   const bins = makeFixedBins(DIFF_MIN, DIFF_MAX, BIN_WIDTH);
   const se = seOfDifference(run.nA, run.nB);
-  const threshold = Math.abs(opts.gap) * run.denom - 1e-6;
   const geom = pileGeometry({
     plot,
     x,
     bins,
     itemBins: binIndices(run, bins),
+    visible,
     colour: C.teal,
-    itemColour: opts.marked ? (i) => (Math.abs(run.nums[i]) >= threshold ? C.red : C.teal) : undefined,
+    itemColour: opts.marked ? (i) => (run.isAtLeast(i, opts.gap) ? C.red : C.teal) : undefined,
     dotMax: 16 * u,
     dotMin: 8 * u,
     gap: 2 * u,
@@ -240,6 +359,7 @@ function renderNull(
     highlightLast: true,
     u,
   });
+  layout.slot = (i) => geom.slots[i] ?? null;
 
   under.push(
     <g key="diff">
@@ -263,8 +383,8 @@ function renderNull(
     </g>,
   );
 
-  if (opts.overlay && run.count) {
-    over.push(<path key="normal" d={normalPath(x, geom, run.count, 0, se, DIFF_MIN, DIFF_MAX)} fill="none" stroke={C.ink} strokeWidth={3 * u} strokeLinejoin="round" />);
+  if (opts.overlay && visible) {
+    over.push(<path key="normal" d={normalPath(x, geom, visible, 0, se, DIFF_MIN, DIFF_MAX)} fill="none" stroke={C.ink} strokeWidth={3 * u} strokeLinejoin="round" />);
   }
 
   if (opts.marked) {
@@ -292,8 +412,8 @@ function renderNull(
   }
 
   // Readouts.
-  const count = run.count;
-  const atLeast = run.countAtLeast(opts.gap);
+  const count = visible;
+  const atLeast = run.countAtLeast(opts.gap, visible);
   const share = count ? atLeast / count : NaN;
   const g = fmt(opts.gap, opts.gap * 10 === Math.round(opts.gap * 10) ? 1 : 2);
   html.push(

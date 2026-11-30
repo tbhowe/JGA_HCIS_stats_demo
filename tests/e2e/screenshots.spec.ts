@@ -17,7 +17,8 @@ type Action = string | { wait: number };
 interface Sequence {
   name: string;
   url: string;
-  steps: Action[][];
+  /** One screenshot per step; a step is its keys, or { name, keys } to name the frame. */
+  steps: Array<Action[] | { name: string; keys: Action[] }>;
 }
 
 const SEQUENCES: Sequence[] = [
@@ -41,9 +42,10 @@ const SEQUENCES: Sequence[] = [
       ['Space'], // 1. one sample
       ['Space', 'Space', 'Space', 'r', { wait: 10_000 }, 'r'], // 2. a few more, then run for 10 s
       ['m'], // 3. add 1,000
-      ['2', 'm'], // 4. n = 200 against the n = 50 ghost
-      ['t'], // 5. normal curve and 95% band
-      [], // 6. question
+      { name: 'step4a-after-switch', keys: ['2'] }, // 4a. straight after the switch to n = 200
+      { name: 'step4', keys: ['m'] }, // 4. n = 200 against the n = 50 ghost
+      { name: 'step5', keys: ['t'] }, // 5. normal curve and 95% band
+      { name: 'step6', keys: [] }, // 6. question
     ],
   },
   {
@@ -89,15 +91,16 @@ for (const vp of VIEWPORTS) {
         page.on('pageerror', (e) => errors.push(e.message));
         await page.goto(seq.url);
         await settle(page);
-        for (const [i, step] of seq.steps.entries()) {
-          for (const a of step) {
+        for (const [i, raw] of seq.steps.entries()) {
+          const step = Array.isArray(raw) ? { name: `step${i + 1}`, keys: raw } : raw;
+          for (const a of step.keys) {
             if (typeof a === 'string') {
               await page.keyboard.press(a);
               await page.waitForTimeout(60);
             } else await page.waitForTimeout(a.wait);
           }
           await settle(page);
-          await page.screenshot({ path: `screenshots/${vp.name}/${seq.name}-step${i + 1}.png` });
+          await page.screenshot({ path: `screenshots/${vp.name}/${seq.name}-${step.name}.png` });
         }
         expect(errors).toEqual([]);
       });

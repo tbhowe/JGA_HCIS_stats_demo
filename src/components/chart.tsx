@@ -228,6 +228,9 @@ export function ShareGrid({ y, x0, x1, ticks, u }: { y: ScaleLinear<number, numb
 // items are drawn.
 // ---------------------------------------------------------------------------
 
+/** The ghost's outline width, px at u = 1. */
+export const GHOST_LINE_W = 2.5;
+
 export interface PileGhost {
   bins: Bins;
   counts: number[];
@@ -251,8 +254,13 @@ export interface PileSpec {
   itemDotBins?: ArrayLike<number>;
   itemColour?: (i: number) => string;
   colour: string;
-  /** An earlier run, drawn behind, scaled to the same number of averages as the visible pile. */
+  /**
+   * An earlier run, drawn behind the pile. It is scaled to max(visible count,
+   * ghostMinCount) averages, so it stays at a readable height straight after
+   * a switch and matches the pile exactly once the pile is bigger.
+   */
   ghost?: PileGhost | null;
+  ghostMinCount?: number;
   /**
    * Vertical step between stacked dots, px. Below the dot diameter the dots
    * overlap like stacked coins, each with an outline. Defaults to diameter + gap.
@@ -308,6 +316,8 @@ export interface PileGeom {
   slots: Array<Slot | null>;
   ghostPath: string | null;
   ghostFilled: boolean;
+  /** Height of the ghost's tallest bin, px. */
+  ghostPeak: number;
   /** The current pile's footprint, painted over the ghost so the ghost stays entirely behind. */
   mask: Array<{ x0: number; x1: number; y: number }>;
   dotD: number;
@@ -358,7 +368,8 @@ export function pileGeometry(s: PileSpec): PileGeom {
   const ghost = s.ghost && s.ghost.total > 0 ? s.ghost : null;
   let ghostShareMax = 0; // share per day
   if (ghost) for (let i = 0; i < ghost.bins.count; i++) ghostShareMax = Math.max(ghostShareMax, ghost.counts[i] / ghost.total / binWidth(ghost.bins, i));
-  const ghostMax = ghostShareMax * total;
+  const ghostMin = s.ghostMinCount ?? 200;
+  const ghostMax = ghostShareMax * Math.max(total, ghostMin);
   const extra = s.extraPeak ?? 0;
 
   const dotsAllowed =
@@ -370,7 +381,7 @@ export function pileGeometry(s: PileSpec): PileGeom {
   const kDots = pitch * dw0; // px per count-per-day when stacked as dots
   const fitsAsDots = Math.max(maxDotCount / dw0, ghostMax, extra) * kDots <= plot.h;
 
-  const mode: PileGeom['mode'] = total === 0 ? 'empty' : dotsAllowed && fitsAsDots ? 'dots' : 'bars';
+  const mode: PileGeom['mode'] = total === 0 && !ghost ? 'empty' : dotsAllowed && fitsAsDots ? 'dots' : 'bars';
   const peak = Math.max(maxUnits, ghostMax, extra);
   const k = mode !== 'bars' || peak === 0 ? kDots : Math.min(kDots, plot.h / (peak * 1.04));
 
@@ -429,10 +440,13 @@ export function pileGeometry(s: PileSpec): PileGeom {
   }
 
   let ghostPath: string | null = null;
-  if (ghost && visible > 0) {
+  let ghostPeak = 0;
+  if (ghost) {
+    const ghostN = Math.max(visible, ghostMin);
     let d = '';
     for (let i = 0; i < ghost.bins.count; i++) {
-      const h = (ghost.counts[i] / ghost.total / binWidth(ghost.bins, i)) * visible * k;
+      const h = (ghost.counts[i] / ghost.total / binWidth(ghost.bins, i)) * ghostN * k;
+      ghostPeak = Math.max(ghostPeak, h);
       const xa = x(ghost.bins.lo(i));
       const xb = x(ghost.bins.hi(i));
       const y = baseline - h;
@@ -442,7 +456,7 @@ export function pileGeometry(s: PileSpec): PileGeom {
     ghostPath = d;
   }
 
-  return { mode, counts, under, over, total, visible, baseline, k, dots, bars, slots, ghostPath, ghostFilled: mode === 'bars', mask, dotD };
+  return { mode, counts, under, over, total, visible, baseline, k, dots, bars, slots, ghostPath, ghostFilled: mode === 'bars', ghostPeak, mask, dotD };
 }
 
 /**
@@ -480,7 +494,7 @@ export function PileBars({
               d={geom.ghostPath}
               fill={geom.ghostFilled ? C.ghostFill : 'none'}
               stroke={C.ghostLine}
-              strokeWidth={2 * u}
+              strokeWidth={GHOST_LINE_W * u}
               strokeLinejoin="round"
             />
             {geom.mask.map((m, i) => (

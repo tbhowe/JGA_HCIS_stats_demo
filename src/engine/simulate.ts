@@ -93,11 +93,16 @@ export class DifferenceRun {
     return this.nums[i] / this.denom;
   }
 
-  /** How many differences are at least `gap` from zero, in either direction: |d| >= gap. */
-  countAtLeast(gap: number): number {
+  /** Is difference i at least `gap` from zero, in either direction? Exact, on whole numbers. */
+  isAtLeast(i: number, gap: number): boolean {
+    return Math.abs(this.nums[i]) >= Math.abs(gap) * this.denom - 1e-6;
+  }
+
+  /** How many of the first `upto` differences (default all) are at least `gap` from zero: |d| >= gap. */
+  countAtLeast(gap: number, upto = this.nums.length): number {
     const threshold = Math.abs(gap) * this.denom - 1e-6;
     let c = 0;
-    for (const num of this.nums) if (Math.abs(num) >= threshold) c++;
+    for (let i = 0; i < upto; i++) if (Math.abs(this.nums[i]) >= threshold) c++;
     return c;
   }
 
