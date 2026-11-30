@@ -134,6 +134,63 @@ input {
   inset: 0;
 }
 
+.stage > canvas.flights {
+  pointer-events: none;
+}
+
+/* ---------- Motion ---------- */
+
+@keyframes grow-up {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.grow rect {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: grow-up 500ms cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+
+.pop {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+  animation: pop-in 220ms cubic-bezier(0.3, 0.9, 0.4, 1) both;
+}
+
+.fade-in {
+  animation: fade-in 220ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grow rect,
+  .pop,
+  .fade-in {
+    animation: none;
+  }
+}
+
 .stage > .stage-html {
   pointer-events: none;
 }

@@ -1,37 +1,128 @@
 import { scaleLinear } from 'd3-scale';
-import { useMemo, useReducer, useState } from 'react';
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Button, Segmented } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type Dot, type StageContent } from '../../components/Stage';
-import { Block, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, pileGeometry, type Rect } from '../../components/chart';
-import { fragments, populationCard, sampleCard, sampleTitle } from '../../components/panels';
+import { Block, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, pileGeometry, type PileGeom, type Rect } from '../../components/chart';
+import { T_MS, useAnimator, type Point } from '../../anim/animator';
+import { AVG_DOT_R, fragments, populationCard, sampleCard, sampleTitle } from '../../components/panels';
 import { makeSumGridBins } from '../../engine/bins';
 import { fmt, fmtInt } from '../../engine/format';
 import { newSeed } from '../../engine/prng';
 import { quantileSorted } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
-import { useU } from '../../hooks/useUi';
+import { usePrefersReducedMotion, useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
-import { DEFAULT_N, MANY, SAMPLE_SIZES, SamplingModel } from './model';
+import type { Sample } from '../../engine/simulate';
+import { DEFAULT_N, MANY, SAMPLE_SIZES, SamplingModel, type Drawn } from './model';
+
+interface View {
+  /** How many dots have landed in each row. */
+  landed: Map<number, number>;
+  /** The row a dot last landed in. */
+  lastRow: number | null;
+  /** The sample shown in the sample panel. */
+  sample: Sample | null;
+  /** Set for a single draw so the bars grow in; null for batch updates. */
+  growKey: number | null;
+  avgShown: boolean;
+}
+
+interface Layout {
+  /** The sample's average marker on the sample axis: where a drop starts. */
+  from: (avg: number) => Point | null;
+  /** Where item i of row n lands. */
+  slot: (n: number, i: number) => Point | null;
+}
+
+const freshView = (): View => ({ landed: new Map(), lastRow: null, sample: null, growKey: null, avgShown: false });
 
 export default function SamplingPage() {
   const q = useQuery();
   const u = useU();
+  const reduced = usePrefersReducedMotion();
   const [seed, setSeed] = useState(() => q.seed ?? newSeed());
   const [n, setN] = useState<number>(() => q.int('n', SAMPLE_SIZES) ?? DEFAULT_N);
   const model = useMemo(() => new SamplingModel(seed), [seed]);
   const [, bump] = useReducer((x: number) => x + 1, 0);
+  const anim = useAnimator(u, reduced);
+  const view = useRef<View>(freshView());
+  const layout = useRef<Layout>({ from: () => null, slot: () => null });
+  const growCounter = useRef(0);
+
+  // A new seed starts afresh.
+  useEffect(() => {
+    anim.clear();
+    view.current = freshView();
+    bump();
+  }, [model, anim]);
+
+  /** Queue one drop. Returns its launch time. */
+  const launch = (row: number, d: Drawn, desired: number): number => {
+    const t = anim.reserveLaunch(desired);
+    const avg = d.sample.sum / d.sample.n;
+    anim.fly({
+      delay: t - anim.now(),
+      colour: C.teal,
+      from: () => layout.current.from(avg),
+      to: () => layout.current.slot(row, d.index),
+      onLand: () => {
+        const v = view.current;
+        v.landed.set(row, Math.max(v.landed.get(row) ?? 0, d.index + 1));
+        v.lastRow = row;
+        bump();
+      },
+    });
+    return t;
+  };
 
   const drawOne = () => {
-    model.drawOne(n);
+    const d = model.drawOne(n);
+    const now = anim.now();
+    const v = view.current;
+    v.sample = d.sample;
+    v.growKey = ++growCounter.current;
+    if (reduced) {
+      v.avgShown = true;
+      launch(n, d, now);
+    } else {
+      // The waits grow in, then the average appears, then it drops.
+      v.avgShown = false;
+      anim.after(T_MS.waits, () => {
+        if (view.current.sample === d.sample) {
+          view.current.avgShown = true;
+          bump();
+        }
+      });
+      launch(n, d, now + T_MS.waits + T_MS.avgHold);
+    }
     bump();
   };
+
   const drawMany = () => {
-    model.drawMany(n);
-    bump();
+    const drawn = model.drawMany(n);
+    const now = anim.now();
+    let panelAt = -Infinity;
+    drawn.forEach((d, k) => {
+      const t = launch(n, d, now + k * T_MS.batchGap);
+      // The sample panel follows along about three times a second.
+      if (t - panelAt >= T_MS.panel || k === drawn.length - 1) {
+        panelAt = t;
+        anim.after(t - now, () => {
+          const v = view.current;
+          v.sample = d.sample;
+          v.growKey = null;
+          v.avgShown = true;
+          bump();
+        });
+      }
+    });
   };
+
   const clear = () => {
+    anim.clear();
     model.clear();
+    view.current = freshView();
     bump();
   };
 
@@ -70,12 +161,17 @@ export default function SamplingPage() {
         </>
       }
     >
-      <Stage render={(w, h) => renderSampling(model, n, w, h, u)} />
+      <Stage
+        render={(w, h) => renderSampling(model, n, view.current, layout.current, w, h, u)}
+        flightCanvas={(el) => {
+          anim.canvas = el;
+        }}
+      />
     </PageShell>
   );
 }
 
-function renderSampling(model: SamplingModel, n: number, W: number, H: number, u: number): StageContent {
+function renderSampling(model: SamplingModel, n: number, view: View, layout: Layout, W: number, H: number, u: number): StageContent {
   const gap = 14 * u;
   const pad = 14 * u;
   const topH = Math.round(H * 0.4);
@@ -87,16 +183,21 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
   const f = fragments();
   const { under, over, html } = f;
   const maxDay = 40;
-  const latest = model.latest;
+  const latest = view.sample;
   populationCard(f, { card: popCard, u, maxDay, title: 'The population' });
-  sampleCard(f, {
+  const smp = sampleCard(f, {
     key: 'smp',
     card: sampleCard_,
     u,
     maxDay,
     title: sampleTitle(latest?.n ?? null),
     waits: latest?.waits ?? null,
+    growKey: view.growKey,
+    showAverage: view.avgShown,
   });
+  layout.from = (avg) => ({ x: smp.x(Math.min(avg, maxDay)), y: smp.plot.y + smp.plot.h, r: AVG_DOT_R * u });
+  const slotsByRow = new Map<number, PileGeom['slots']>();
+  layout.slot = (row, i) => slotsByRow.get(row)?.[i] ?? null;
 
   // ---- Bottom card: the estimates, one row per sample size ----
   const labelW = 236 * u;
@@ -140,19 +241,20 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
     const run = model.runs.get(size);
     const bins = binsFor(size);
     const itemBins = run ? run.sums.map((s) => bins.indexOfSum(s)) : [];
-    const isLatestRow = latest?.n === size;
+    const visible = view.landed.get(size) ?? 0;
     const geom = pileGeometry({
       plot,
       x: estX,
       bins,
       itemBins,
+      visible,
       colour: C.teal,
       dotMax,
       stackPitch,
       minStackRatio: 0.5,
       dotMin: 8 * u,
       gap: dotGap,
-      highlightLast: isLatestRow,
+      highlightLast: view.lastRow === size,
       u,
     });
     dots.push(...geom.dots);
@@ -166,11 +268,12 @@ function renderSampling(model: SamplingModel, n: number, W: number, H: number, u
     if (geom.under) over.push(<OverflowMarker key={`u-${size}`} x={estX0 - 2 * u} y={baseY - 10 * u} u={u} side="left" />);
     if (geom.over) over.push(<OverflowMarker key={`o-${size}`} x={estX1 + 2 * u} y={baseY - 10 * u} u={u} side="right" />);
 
-    const count = run?.count ?? 0;
+    slotsByRow.set(size, geom.slots);
+    const count = visible;
     const title = count ? `${fmtInt(count)} sample${count === 1 ? '' : 's'} of ${fmtInt(size)}` : `Samples of ${fmtInt(size)}`;
     let range: string | null = null;
     if (count >= 10) {
-      const sorted = run!.sums.map((s) => s / size).sort((a, b) => a - b);
+      const sorted = run!.sums.slice(0, visible).map((s) => s / size).sort((a, b) => a - b);
       range = `${fmt(quantileSorted(sorted, 0.025), 1)} to ${fmt(quantileSorted(sorted, 0.975), 1)} days`;
     }
     // The label block never spills out of its row: it drops lines to fit.

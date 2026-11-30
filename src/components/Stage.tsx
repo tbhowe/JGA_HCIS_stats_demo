@@ -26,7 +26,14 @@ export interface StageContent {
  * The drawing area of a demo. One coordinate system for everything: SVG
  * under, a canvas for dots, SVG over, and absolutely positioned HTML text.
  */
-export function Stage({ render }: { render: (w: number, h: number) => StageContent }) {
+export function Stage({
+  render,
+  flightCanvas,
+}: {
+  render: (w: number, h: number) => StageContent;
+  /** Receives the top canvas that flying dots are drawn on. */
+  flightCanvas?: (el: HTMLCanvasElement | null) => void;
+}) {
   const [ref, size] = useElementSize<HTMLDivElement>();
   const content = size && size.w > 0 && size.h > 0 ? render(size.w, size.h) : null;
   return (
@@ -41,6 +48,7 @@ export function Stage({ render }: { render: (w: number, h: number) => StageConte
             {content.over}
           </svg>
           <div className="stage-html">{content.html}</div>
+          {flightCanvas && <canvas ref={flightCanvas} className="flights" style={{ width: size.w, height: size.h }} />}
         </>
       )}
     </div>

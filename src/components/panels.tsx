@@ -22,6 +22,9 @@ export interface WaitsPlot {
 
 const Y_TICKS = [0, 0.2, 0.4];
 
+/** Radius of a sample's average marker on its axis, px at u = 1. */
+export const AVG_DOT_R = 11;
+
 /** Standard metrics for a card that shows waits on a 0..maxDay axis. */
 export function waitsPlotRect(card: Rect, u: number, headH: number): Rect {
   const pad = 14 * u;
@@ -112,6 +115,10 @@ export function sampleCard(
     readoutDp?: number;
     readoutColour?: string;
     emptyText?: string;
+    /** When set, the bars grow in; a new key replays it. */
+    growKey?: number | null;
+    /** Show the average dot and readout (default true). */
+    showAverage?: boolean;
   },
 ): WaitsPlot {
   const { card, u, maxDay, waits, key } = opts;
@@ -131,15 +138,36 @@ export function sampleCard(
     let sum = 0;
     for (const w of waits) sum += w;
     const avg = sum / waits.length;
-    f.under.push(<SampleBars key={`${key}-bars`} waits={waits} x={x} y={wp.y} maxDay={maxDay} u={u} fill={colour} />);
+    const bars = <SampleBars waits={waits} x={x} y={wp.y} maxDay={maxDay} u={u} fill={colour} />;
+    f.under.push(
+      opts.growKey != null ? (
+        <g key={`${key}-bars-${opts.growKey}`} className="grow">
+          {bars}
+        </g>
+      ) : (
+        <g key={`${key}-bars`}>{bars}</g>
+      ),
+    );
+    if (opts.showAverage === false) return wp;
     f.over.push(
-      <circle key={`${key}-avg`} cx={x(Math.min(avg, maxDay))} cy={plot.y + plot.h} r={11 * u} fill={colour} stroke={C.white} strokeWidth={3 * u} />,
+      <circle
+        key={`${key}-avg-${opts.growKey ?? ''}`}
+        className={opts.growKey != null ? 'pop' : undefined}
+        cx={x(Math.min(avg, maxDay))}
+        cy={plot.y + plot.h}
+        r={AVG_DOT_R * u}
+        fill={colour}
+        stroke={C.white}
+        strokeWidth={3 * u}
+      />,
     );
     f.html.push(
-      <Block key={`${key}-readout`} x={card.x + card.w - pad - 480 * u} y={plot.y - 6 * u} w={480 * u} align="right">
-        <span className="block-sub">{opts.readoutLabel ?? "This sample's average:"}</span>{' '}
-        <span className="block-readout" style={{ color: opts.readoutColour ?? C.teal }}>
-          {fmt(avg, opts.readoutDp ?? 1)} days
+      <Block key={`${key}-readout-${opts.growKey ?? ''}`} x={card.x + card.w - pad - 480 * u} y={plot.y - 6 * u} w={480 * u} align="right">
+        <span className={opts.growKey != null ? 'fade-in' : undefined}>
+          <span className="block-sub">{opts.readoutLabel ?? "This sample's average:"}</span>{' '}
+          <span className="block-readout" style={{ color: opts.readoutColour ?? C.teal }}>
+            {fmt(avg, opts.readoutDp ?? 1)} days
+          </span>
         </span>
       </Block>,
     );

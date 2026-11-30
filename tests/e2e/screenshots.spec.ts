@@ -63,7 +63,10 @@ const SEQUENCES: Sequence[] = [
 
 async function settle(page: Page) {
   await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(100);
+  // Wait for every drop to land.
+  await page.waitForFunction(() => document.documentElement.dataset.animating !== 'true', null, { timeout: 30_000 });
+  await page.waitForTimeout(300);
 }
 
 for (const vp of VIEWPORTS) {

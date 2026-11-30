@@ -5,7 +5,7 @@ import { PageShell } from '../../components/PageShell';
 import { Stage, type StageContent } from '../../components/Stage';
 import { Block, Bracket, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, normalPath, pileGeometry, textWidth, type Rect } from '../../components/chart';
 import { fragments, populationCard, sampleCard, sampleTitle } from '../../components/panels';
-import type { SumGridBins } from '../../engine/bins';
+import { makeSumGridBins, type SumGridBins } from '../../engine/bins';
 import { fmt, fmtInt } from '../../engine/format';
 import { TRUE_SD_DISPLAY } from '../../engine/population';
 import { newSeed } from '../../engine/prng';
@@ -152,14 +152,15 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
   const bins = averageBins(n);
   const itemBins = run.sums.map((s) => bins.indexOfSum(s));
   const ghost = model.ghost;
-  const ghostBins = ghost ? averageBins(ghost.n) : null;
+  // The ghost uses 0.2-day bins (on its own 1/n grid) for a smoother outline.
+  const ghostBins = ghost ? makeSumGridBins(ghost.n, a.min, a.max, 0.2, 'any') : null;
   const geom = pileGeometry({
     plot,
     x,
     bins,
     itemBins,
     colour: C.teal,
-    ghost: ghost && ghostBins ? { bins: ghostBins, counts: countsOf(ghost, ghostBins) } : null,
+    ghost: ghost && ghostBins ? { bins: ghostBins, counts: countsOf(ghost, ghostBins), total: ghost.count } : null,
     dotMax: 16 * u,
     dotMin: 8 * u,
     gap: 2 * u,
@@ -233,7 +234,7 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
   }
 
   // Ghost key.
-  if (ghost) {
+  if (ghost && geom.ghostPath) {
     html.push(
       <Block key="ghost-key" x={x1 - 360 * u} y={plotTop + (overlays ? 22 * u : 0)} w={360 * u + 46 * u} align="right">
         <div className="block-sub">
@@ -241,7 +242,10 @@ function renderSamplingDistribution(model: SamplingDistributionModel, overlays: 
           Samples of {fmtInt(n)}
         </div>
         <div className="block-sub">
-          <span className="swatch" style={{ background: C.ghostFill, outline: `2px solid ${C.ghostLine}`, outlineOffset: '-2px' }} />
+          <span
+            className="swatch"
+            style={{ background: geom.ghostFilled ? C.ghostFill : 'transparent', outline: `2px solid ${C.ghostLine}`, outlineOffset: '-2px' }}
+          />
           Earlier: samples of {fmtInt(ghost.n)}
         </div>
       </Block>,

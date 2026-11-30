@@ -221,8 +221,19 @@ export function ShareGrid({ y, x0, x1, ticks, u }: { y: ScaleLinear<number, numb
 // ---------------------------------------------------------------------------
 // Piles: estimates stacking up as dots, turning into a histogram when the dots
 // no longer fit. Heights are in "count per day" so runs with different bin
-// widths (an earlier run's ghost) compare fairly.
+// widths compare fairly.
+//
+// Layout (dot size, stacking, scale) uses every item, including those still
+// flying in, so a dot's landing slot never moves; only the first `visible`
+// items are drawn.
 // ---------------------------------------------------------------------------
+
+export interface PileGhost {
+  bins: Bins;
+  counts: number[];
+  /** Every average in the earlier run, including any off the axis. */
+  total: number;
+}
 
 export interface PileSpec {
   plot: Rect;
@@ -230,6 +241,8 @@ export interface PileSpec {
   bins: Bins;
   /** Bin index of each item in arrival order (-1 below the axis, bins.count above). */
   itemBins: ArrayLike<number>;
+  /** How many items have landed and are drawn. Defaults to all. */
+  visible?: number;
   /**
    * Optional separate stacking columns for the dot stage, when the histogram
    * bins are too narrow for a readable dot. Defaults to `bins`.
@@ -238,7 +251,8 @@ export interface PileSpec {
   itemDotBins?: ArrayLike<number>;
   itemColour?: (i: number) => string;
   colour: string;
-  ghost?: { bins: Bins; counts: number[] } | null;
+  /** An earlier run, drawn behind, scaled to the same number of averages as the visible pile. */
+  ghost?: PileGhost | null;
   /**
    * Vertical step between stacked dots, px. Below the dot diameter the dots
    * overlap like stacked coins, each with an outline. Defaults to diameter + gap.
@@ -270,18 +284,32 @@ export interface PileBar {
   y: number;
 }
 
+export interface Slot {
+  x: number;
+  y: number;
+  r: number;
+}
+
 export interface PileGeom {
   mode: 'dots' | 'bars' | 'empty';
+  /** Visible counts per bin. */
   counts: number[];
   under: number;
   over: number;
+  /** All items, visible or not. */
   total: number;
+  visible: number;
   baseline: number;
   /** px per (count per day). */
   k: number;
   dots: Dot[];
   bars: PileBar[];
+  /** Where each item lands (null when it is off the axis). */
+  slots: Array<Slot | null>;
   ghostPath: string | null;
+  ghostFilled: boolean;
+  /** The current pile's footprint, painted over the ghost so the ghost stays entirely behind. */
+  mask: Array<{ x0: number; x1: number; y: number }>;
   dotD: number;
 }
 
@@ -292,22 +320,28 @@ function binWidth(b: Bins, i: number): number {
 export function pileGeometry(s: PileSpec): PileGeom {
   const { plot, x, bins, itemBins, u } = s;
   const baseline = plot.y + plot.h;
+  const total = itemBins.length;
+  const visible = Math.min(total, s.visible ?? total);
+
+  const allCounts = new Array(bins.count).fill(0);
   const counts = new Array(bins.count).fill(0);
   let under = 0;
   let over = 0;
-  for (let i = 0; i < itemBins.length; i++) {
+  for (let i = 0; i < total; i++) {
     const b = itemBins[i];
-    if (b < 0) under++;
-    else if (b >= bins.count) over++;
-    else counts[b]++;
+    if (b < 0 || b >= bins.count) {
+      if (i < visible) b < 0 ? under++ : over++;
+      continue;
+    }
+    allCounts[b]++;
+    if (i < visible) counts[b]++;
   }
-  const total = itemBins.length;
 
   const dBins = s.dotBins ?? bins;
   const dItems = s.itemDotBins ?? itemBins;
   const dotCounts = new Array(dBins.count).fill(0);
   let maxDotCount = 0;
-  for (let i = 0; i < dItems.length; i++) {
+  for (let i = 0; i < total; i++) {
     const b = dItems[i];
     if (b >= 0 && b < dBins.count) maxDotCount = Math.max(maxDotCount, ++dotCounts[b]);
   }
@@ -318,10 +352,13 @@ export function pileGeometry(s: PileSpec): PileGeom {
   const overlapping = pitch < dotD + s.gap * 0.5;
   const binPx = Math.abs(x(bins.hi(0)) - x(bins.lo(0)));
 
-  let maxUnits = 0; // count per day
-  for (let i = 0; i < bins.count; i++) maxUnits = Math.max(maxUnits, counts[i] / binWidth(bins, i));
-  let ghostMax = 0;
-  if (s.ghost) for (let i = 0; i < s.ghost.bins.count; i++) ghostMax = Math.max(ghostMax, s.ghost.counts[i] / binWidth(s.ghost.bins, i));
+  let maxUnits = 0; // count per day, all items
+  for (let i = 0; i < bins.count; i++) maxUnits = Math.max(maxUnits, allCounts[i] / binWidth(bins, i));
+  // The ghost holds as many averages as the current pile: its shares times the current count.
+  const ghost = s.ghost && s.ghost.total > 0 ? s.ghost : null;
+  let ghostShareMax = 0; // share per day
+  if (ghost) for (let i = 0; i < ghost.bins.count; i++) ghostShareMax = Math.max(ghostShareMax, ghost.counts[i] / ghost.total / binWidth(ghost.bins, i));
+  const ghostMax = ghostShareMax * total;
   const extra = s.extraPeak ?? 0;
 
   const dotsAllowed =
@@ -333,21 +370,29 @@ export function pileGeometry(s: PileSpec): PileGeom {
   const kDots = pitch * dw0; // px per count-per-day when stacked as dots
   const fitsAsDots = Math.max(maxDotCount / dw0, ghostMax, extra) * kDots <= plot.h;
 
-  const mode: PileGeom['mode'] = total === 0 && !s.ghost ? 'empty' : dotsAllowed && fitsAsDots ? 'dots' : 'bars';
+  const mode: PileGeom['mode'] = total === 0 ? 'empty' : dotsAllowed && fitsAsDots ? 'dots' : 'bars';
   const peak = Math.max(maxUnits, ghostMax, extra);
-  const k = mode === 'dots' || peak === 0 ? kDots : Math.min(kDots, plot.h / (peak * 1.04));
+  const k = mode !== 'bars' || peak === 0 ? kDots : Math.min(kDots, plot.h / (peak * 1.04));
 
   const dots: Dot[] = [];
   const bars: PileBar[] = [];
+  const slots: Array<Slot | null> = new Array(total).fill(null);
+  const mask: PileGeom['mask'] = [];
+  const lastVisible = visible - 1;
+
   if (mode === 'dots') {
     const level = new Array(dBins.count).fill(0);
-    for (let i = 0; i < dItems.length; i++) {
+    const visLevel = new Array(dBins.count).fill(0);
+    for (let i = 0; i < total; i++) {
       const b = dItems[i];
       if (b < 0 || b >= dBins.count) continue;
       const cx = x((dBins.lo(b) + dBins.hi(b)) / 2);
       const cy = baseline - (level[b] + 0.5) * pitch;
       level[b]++;
-      const last = s.highlightLast && i === dItems.length - 1;
+      slots[i] = { x: cx, y: cy, r: dotD / 2 };
+      if (i >= visible) continue;
+      visLevel[b]++;
+      const last = s.highlightLast && i === lastVisible;
       dots.push({
         x: cx,
         y: cy,
@@ -357,48 +402,54 @@ export function pileGeometry(s: PileSpec): PileGeom {
         strokeWidth: last ? 2.5 * u : overlapping ? 1.5 * u : undefined,
       });
     }
+    for (let b = 0; b < dBins.count; b++) {
+      if (!visLevel[b]) continue;
+      const cx = x((dBins.lo(b) + dBins.hi(b)) / 2);
+      mask.push({ x0: cx - dBinPx / 2, x1: cx + dBinPx / 2, y: baseline - visLevel[b] * pitch - (dotD - pitch) / 2 - s.gap });
+    }
   } else if (mode === 'bars') {
     // A small gap between bars, or edge to edge when bars would be narrow.
     const inset = binPx - s.gap < 8 * u ? 0 : s.gap / 2;
+    const level = new Array(bins.count).fill(0);
+    for (let i = 0; i < total; i++) {
+      const b = itemBins[i];
+      if (b < 0 || b >= bins.count) continue;
+      level[b]++;
+      const w = binWidth(bins, b);
+      slots[i] = { x: x((bins.lo(b) + bins.hi(b)) / 2), y: baseline - (level[b] / w) * k, r: Math.min(dotD, binPx) / 2 };
+    }
     for (let i = 0; i < bins.count; i++) {
       if (!counts[i]) continue;
       const lo = bins.lo(i);
       const hi = bins.hi(i);
-      bars.push({
-        i,
-        lo,
-        hi,
-        count: counts[i],
-        x0: x(lo) + inset,
-        x1: x(hi) - inset,
-        y: baseline - (counts[i] / (hi - lo)) * k,
-      });
+      const y = baseline - (counts[i] / (hi - lo)) * k;
+      bars.push({ i, lo, hi, count: counts[i], x0: x(lo) + inset, x1: x(hi) - inset, y });
+      mask.push({ x0: x(lo), x1: x(hi), y });
     }
   }
 
   let ghostPath: string | null = null;
-  if (s.ghost) {
-    const g = s.ghost;
+  if (ghost && visible > 0) {
     let d = '';
-    let started = false;
-    for (let i = 0; i < g.bins.count; i++) {
-      const h = (g.counts[i] / binWidth(g.bins, i)) * k;
-      const xa = x(g.bins.lo(i));
-      const xb = x(g.bins.hi(i));
+    for (let i = 0; i < ghost.bins.count; i++) {
+      const h = (ghost.counts[i] / ghost.total / binWidth(ghost.bins, i)) * visible * k;
+      const xa = x(ghost.bins.lo(i));
+      const xb = x(ghost.bins.hi(i));
       const y = baseline - h;
-      if (!started) {
-        d += `M${xa},${baseline} L${xa},${y} L${xb},${y}`;
-        started = true;
-      } else d += ` L${xa},${y} L${xb},${y}`;
+      d += i === 0 ? `M${xa},${baseline} L${xa},${y} L${xb},${y}` : ` L${xa},${y} L${xb},${y}`;
     }
-    if (started) d += ` L${x(g.bins.hi(g.bins.count - 1))},${baseline} Z`;
+    d += ` L${x(ghost.bins.hi(ghost.bins.count - 1))},${baseline} Z`;
     ghostPath = d;
   }
 
-  return { mode, counts, under, over, total, baseline, k, dots, bars, ghostPath, dotD };
+  return { mode, counts, under, over, total, visible, baseline, k, dots, bars, slots, ghostPath, ghostFilled: mode === 'bars', mask, dotD };
 }
 
-/** Ghost outline and histogram bars of a pile. Bars beyond ±tailGap are split exactly at the line and drawn red. */
+/**
+ * Ghost and histogram bars of a pile. The ghost sits entirely behind the
+ * current pile: the pile's footprint is painted over it before the bars.
+ * Bars beyond ±tailGap are split exactly at the line and drawn red.
+ */
 export function PileBars({
   geom,
   x,
@@ -423,7 +474,20 @@ export function PileBars({
         </clipPath>
       </defs>
       <g clipPath={`url(#${clipId})`}>
-        {geom.ghostPath && <path d={geom.ghostPath} fill={C.ghostFill} stroke={C.ghostLine} strokeWidth={2 * u} strokeLinejoin="round" />}
+        {geom.ghostPath && (
+          <>
+            <path
+              d={geom.ghostPath}
+              fill={geom.ghostFilled ? C.ghostFill : 'none'}
+              stroke={C.ghostLine}
+              strokeWidth={2 * u}
+              strokeLinejoin="round"
+            />
+            {geom.mask.map((m, i) => (
+              <rect key={`m${i}`} x={m.x0} y={m.y} width={m.x1 - m.x0} height={geom.baseline - m.y + u} fill={C.card} />
+            ))}
+          </>
+        )}
         {geom.bars.map((b) => (
           <rect key={b.i} x={b.x0} y={b.y} width={Math.max(1, b.x1 - b.x0)} height={geom.baseline - b.y} fill={colour} />
         ))}
