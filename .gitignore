@@ -1,5 +1,13 @@
-
 # Internal planning material, not part of the site
 BRIEF.md
 reference/
 reference_slides.zip
+
+# Build and tooling
+node_modules/
+dist/
+test-results/
+playwright-report/
+screenshots/
+.DS_Store
+*.local
