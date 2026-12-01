@@ -9,16 +9,24 @@ export function computeUiScale(w: number, h: number): number {
   return Math.max(0.8, Math.min(2.2, Math.min(w / 1280, h / 630)));
 }
 
+/**
+ * The UI scale u, also set as the CSS variable --u. The variable is set
+ * straight away, before anything renders: if it waited for an effect, the
+ * stage would measure itself at the wrong scale first and visibly jump.
+ */
 export function useUiScaleRoot(): number {
-  const [u, setU] = useState(() => computeUiScale(window.innerWidth, window.innerHeight));
+  const [u, setU] = useState(() => applyUiScale());
   useEffect(() => {
-    const onResize = () => setU(computeUiScale(window.innerWidth, window.innerHeight));
+    const onResize = () => setU(applyUiScale());
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty('--u', String(u));
-  }, [u]);
+  return u;
+}
+
+function applyUiScale(): number {
+  const u = computeUiScale(window.innerWidth, window.innerHeight);
+  document.documentElement.style.setProperty('--u', String(u));
   return u;
 }
 
