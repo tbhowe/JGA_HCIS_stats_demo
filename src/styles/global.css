@@ -8,11 +8,8 @@
   --red: #d64226;
   --teal: #0c5266;
   --blue: #0da6e0;
-  --yellow: #ffda10;
   --ink: #1a1a1a;
   --muted: #5a6570;
-  --axis: #b8c0c6;
-  --grid: #e3e6e8;
   --card: #f4f2ec;
   --tint: #e8f0f2;
   /* 1rem = 16px at a 1280 × 630 viewport, scaled up on bigger screens. */
@@ -234,6 +231,21 @@ input {
   color: var(--ink);
 }
 
+/* A readout whose width is set by a hidden copy at the widest usual value. */
+.readout-slot {
+  display: inline-grid;
+  text-align: left;
+}
+
+.readout-slot > span {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.readout-slot > .readout-sizer {
+  visibility: hidden;
+}
+
 .block-gap {
   height: 0.5rem;
 }
@@ -274,6 +286,19 @@ input {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.swap {
+  display: inline-grid;
+}
+
+.swap > span {
+  grid-area: 1 / 1;
+  text-align: center;
+}
+
+.swap > .swap-hidden {
+  visibility: hidden;
 }
 
 .btn:hover {
@@ -429,15 +454,6 @@ input {
   font-size: 2.5rem;
 }
 
-.landing .eyebrow {
-  margin: 0 0 0.5rem;
-  color: var(--teal);
-  font-weight: 700;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  font-size: 1rem;
-}
-
 .landing .lede {
   margin: 0.5rem 0 2.5rem;
   color: var(--muted);
@@ -461,14 +477,9 @@ input {
   text-decoration: none;
 }
 
-.card:hover {
+.card:hover,
+.card:focus-visible {
   background: var(--tint);
-}
-
-.card .slide {
-  color: var(--muted);
-  font-size: 1rem;
-  font-weight: 600;
 }
 
 .card h2 {
@@ -484,22 +495,3 @@ input {
   line-height: 1.45;
 }
 
-.card .open {
-  margin-top: auto;
-  color: var(--red);
-  font-weight: 700;
-  font-size: 1.125rem;
-}
-
-.landing .footnote {
-  margin-top: 2.5rem;
-  color: var(--muted);
-  font-size: 1rem;
-}
-
-.axis-title {
-  font-size: 1.125rem;
-  font-weight: 600;
-  color: var(--ink);
-  line-height: 1.3;
-}

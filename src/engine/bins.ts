@@ -24,12 +24,9 @@ export interface SumGridBins extends Bins {
   indexOfSum(sum: number): number;
 }
 
-/** Nearest whole number of grid points to the target, optionally forced odd. */
-export function pointsPerBin(n: number, targetWidth: number, parity: 'odd' | 'any'): number {
-  const ideal = targetWidth * n;
-  if (parity === 'any') return Math.max(1, Math.round(ideal));
-  // Nearest odd integer, ties going up.
-  return Math.max(1, 2 * Math.floor((ideal - 1) / 2 + 0.5) + 1);
+/** Nearest whole number of grid points to the target width (at least 1). */
+export function pointsPerBin(n: number, targetWidth: number): number {
+  return Math.max(1, Math.round(targetWidth * n));
 }
 
 /**
@@ -42,10 +39,9 @@ export function makeSumGridBins(
   axisMin: number,
   axisMax: number,
   targetWidth: number,
-  parity: 'odd' | 'any' = 'odd',
   centre = 5,
 ): SumGridBins {
-  const k = pointsPerBin(n, targetWidth, parity);
+  const k = pointsPerBin(n, targetWidth);
   const c = Math.round(centre * n);
   const s0 = c - Math.floor((k - 1) / 2); // first sum in bin j = 0
   // Bins that overlap the axis at all.

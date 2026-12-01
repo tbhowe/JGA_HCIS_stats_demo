@@ -14,7 +14,7 @@ describe('Demo 2 ghost stays clearly visible after a size switch', () => {
   const plot = { x: 0, y: 0, w: 860, h: 170 };
   const x = scaleLinear().domain([2, 8]).range([0, 860]);
   const ghostSums = Array.from(takeSampleSums(new Prng(1), 50, 2000).sums);
-  const ghostBins = makeSumGridBins(50, 2, 8, 0.2, 'any');
+  const ghostBins = makeSumGridBins(50, 2, 8, 0.2);
   const ghostCounts = new Array(ghostBins.count).fill(0);
   for (const s of ghostSums) {
     const i = ghostBins.indexOfSum(s);

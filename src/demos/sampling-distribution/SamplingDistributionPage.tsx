@@ -2,7 +2,7 @@ import { scaleLinear } from 'd3-scale';
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { T_MS, useAnimator, type Point } from '../../anim/animator';
 import { panelPicks, playBatch } from '../../anim/batch';
-import { Button, Segmented } from '../../components/Controls';
+import { Button, Segmented, Swap } from '../../components/Controls';
 import { PageShell } from '../../components/PageShell';
 import { Stage, type StageContent } from '../../components/Stage';
 import { GHOST_LINE_W, Block, Bracket, CardBg, Label, OverflowMarker, PileBars, RefLine, XAxis, normalPath, pileGeometry, textWidth, type Rect } from '../../components/chart';
@@ -14,6 +14,7 @@ import { newSeed } from '../../engine/prng';
 import type { AverageRun, Sample } from '../../engine/simulate';
 import { seOfAverage } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
+import { DEMOS } from '../meta';
 import { useRun } from '../../hooks/useRun';
 import { usePrefersReducedMotion, useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
@@ -168,8 +169,7 @@ export default function SamplingDistributionPage() {
 
   return (
     <PageShell
-      title="Building the Sampling Distribution"
-      caption="Averages of many random samples, piled up into a distribution."
+      demo={DEMOS.samplingDistribution}
       seed={seed}
       onNewSeed={() => {
         stop();
@@ -191,7 +191,7 @@ export default function SamplingDistributionPage() {
             Take a sample
           </Button>
           <Button kbd="R" onClick={() => setRunning((v) => !v)} active={running}>
-            {running ? 'Pause' : 'Run'}
+            <Swap show={running ? 'Pause' : 'Run'} options={['Run', 'Pause']} />
           </Button>
           <Button kbd="M" onClick={drawMany}>
             Add {fmtInt(MANY)}
@@ -277,7 +277,7 @@ function renderSamplingDistribution(
   const itemBins = run.sums.map((s) => bins.indexOfSum(s));
   const ghost = model.ghost;
   // The ghost uses 0.2-day bins (on its own 1/n grid) for a smoother outline.
-  const ghostBins = ghost ? makeSumGridBins(ghost.n, a.min, a.max, 0.2, 'any') : null;
+  const ghostBins = ghost ? makeSumGridBins(ghost.n, a.min, a.max, 0.2) : null;
   const geom = pileGeometry({
     plot,
     x,
@@ -319,7 +319,7 @@ function renderSamplingDistribution(
     </g>,
   );
 
-  // Overlays: the normal curve with SD = SE, and the 68% and 95% bands.
+  // Overlays: the normal curve with SD = SE, and the 95% band.
   if (overlays) {
     if (visible) {
       over.push(<path key="normal" d={normalPath(x, geom, visible, 5, se, a.min, a.max)} fill="none" stroke={C.red} strokeWidth={3 * u} strokeLinejoin="round" />);
@@ -359,10 +359,10 @@ function renderSamplingDistribution(
     );
   }
 
-  // Ghost key.
+  // Ghost key. It always sits low enough to clear the normal curve's key, so it never moves when T is pressed.
   if (ghost && geom.ghostPath) {
     html.push(
-      <Block key="ghost-key" x={x1 - 360 * u} y={plotTop + (overlays ? 22 * u : 0)} w={360 * u + 46 * u} align="right">
+      <Block key="ghost-key" x={x1 - 360 * u} y={plotTop + 22 * u} w={360 * u + 46 * u} align="right">
         <div className="block-sub">
           <span className="swatch" style={{ background: C.teal }} />
           Samples of {fmtInt(n)}

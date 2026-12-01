@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { setTabTitle, type DemoMeta } from '../demos/meta';
 import { blurOnPointer, useShortcuts, type ShortcutMap } from '../hooks/useShortcuts';
 
 export interface ShortcutHelp {
@@ -8,8 +9,8 @@ export interface ShortcutHelp {
 }
 
 interface Props {
-  title: string;
-  caption: string;
+  /** The demo's name (also the tab title) and caption. */
+  demo: DemoMeta;
   seed: number;
   onNewSeed: () => void;
   shortcuts: ShortcutMap;
@@ -18,9 +19,12 @@ interface Props {
   children: ReactNode;
 }
 
-export function PageShell({ title, caption, seed, onNewSeed, shortcuts, help, controls, children }: Props) {
+export function PageShell({ demo, seed, onNewSeed, shortcuts, help, controls, children }: Props) {
   const [presenter, setPresenter] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const { title, caption } = demo;
+
+  useEffect(() => setTabTitle(title), [title]);
 
   useShortcuts({
     ...shortcuts,

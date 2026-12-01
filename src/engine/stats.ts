@@ -77,10 +77,6 @@ export function normalPdf(x: number, mu: number, sigma: number): number {
   return Math.exp(-0.5 * z * z) / (sigma * Math.sqrt(2 * Math.PI));
 }
 
-export function normalCdf(x: number, mu: number, sigma: number): number {
-  return 0.5 * erfc(-(x - mu) / (sigma * Math.SQRT2));
-}
-
 /** Two-sided tail share of a normal centred on 0: P(|X| >= gap). */
 export function twoSidedNormalP(gap: number, sigma: number): number {
   return erfc(Math.abs(gap) / (sigma * Math.SQRT2));

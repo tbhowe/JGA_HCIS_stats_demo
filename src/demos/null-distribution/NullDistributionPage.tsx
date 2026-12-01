@@ -26,6 +26,7 @@ import { newSeed } from '../../engine/prng';
 import type { DifferenceRun, Pair } from '../../engine/simulate';
 import { seOfDifference, twoSidedNormalP } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
+import { DEMOS } from '../meta';
 import { usePrefersReducedMotion, useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
 import { DEFAULT_GAP, DEFAULT_NA, DEFAULT_NB, MANY, MAX_SIZE, MIN_SIZE, NullDistributionModel } from './model';
@@ -157,8 +158,7 @@ export default function NullDistributionPage() {
 
   return (
     <PageShell
-      title="The Null Distribution of a Difference"
-      caption="Two random samples, repeated: the difference between their averages."
+      demo={DEMOS.nullDistribution}
       seed={seed}
       onNewSeed={() => setSeed(newSeed())}
       shortcuts={shortcuts}

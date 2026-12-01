@@ -11,6 +11,7 @@ import { fmt, fmtInt } from '../../engine/format';
 import { newSeed } from '../../engine/prng';
 import { quantileSorted } from '../../engine/stats';
 import { useQuery } from '../../hooks/useQuery';
+import { DEMOS } from '../meta';
 import { usePrefersReducedMotion, useU } from '../../hooks/useUi';
 import { C, T } from '../../theme';
 import type { Sample } from '../../engine/simulate';
@@ -135,8 +136,7 @@ export default function SamplingPage() {
 
   return (
     <PageShell
-      title="Drawing Random Samples"
-      caption="Random samples of appointment waits, and the average of each."
+      demo={DEMOS.sampling}
       seed={seed}
       onNewSeed={() => setSeed(newSeed())}
       shortcuts={shortcuts}
@@ -215,7 +215,7 @@ function renderSampling(model: SamplingModel, n: number, view: View, layout: Lay
 
   // One dot size and one stack step across rows, so rows compare at a glance.
   // Tall stacks overlap like coins rather than turning into bars.
-  const binsFor = (size: number) => makeSumGridBins(size, 2, 8, 0.1, 'any');
+  const binsFor = (size: number) => makeSumGridBins(size, 2, 8, 0.1);
   const dotMax = 16 * u;
   let stackPitch = dotMax + dotGap;
   for (const size of sizes) {

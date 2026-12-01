@@ -530,7 +530,7 @@ export function normalPath(x: XScale, geom: PileGeom, total: number, mu: number,
   return d;
 }
 
-/** A horizontal bracket with end ticks, as in the deck's 68% and 95% bands. */
+/** A horizontal bracket with end ticks, as in the deck's 95% band. */
 export function Bracket({ xa, xb, y, u, colour = C.teal }: { xa: number; xb: number; y: number; u: number; colour?: string }) {
   const t = 9 * u;
   return <path d={`M${xa},${y - t} L${xa},${y} L${xb},${y} L${xb},${y - t}`} fill="none" stroke={colour} strokeWidth={3 * u} />;

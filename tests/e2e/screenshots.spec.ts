@@ -1,11 +1,20 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { settle, siteBase, watch } from './helpers';
 
 /**
  * Review screenshots that follow the presenter's sequence for each demo, one
  * screenshot per step, seed 7. State carries over from step to step, as it
- * does live. Saves screenshots/<viewport>/<demo>-step<N>.png.
+ * does live. Saves screenshots/<viewport>/<demo>-step<N>.png, or
+ * screenshots/<browser>/<viewport>/... when BROWSER is set.
+ *
+ * Every step also checks: no console errors, no layout shifts, the tab title,
+ * and no requests outside the site.
+ *
  * Run: npx playwright test screenshots
+ * Live site in Chrome: SITE_URL=https://tbhowe.github.io/JGA_HCIS_stats_demo/ BROWSER=chrome npx playwright test screenshots
  */
+
+const OUT = process.env.BROWSER ? `screenshots/${process.env.BROWSER}` : 'screenshots';
 
 const VIEWPORTS = [
   { name: '1280x630', width: 1280, height: 630 },
@@ -17,6 +26,7 @@ type Action = string | { wait: number };
 interface Sequence {
   name: string;
   url: string;
+  tabTitle: string;
   /** One screenshot per step; a step is its keys, or { name, keys } to name the frame. */
   steps: Array<Action[] | { name: string; keys: Action[] }>;
 }
@@ -25,6 +35,7 @@ const SEQUENCES: Sequence[] = [
   {
     name: 'demo1',
     url: '#/sampling?n=50&seed=7',
+    tabTitle: 'Drawing Random Samples',
     steps: [
       [], // 1. the population
       ['Space'], // 2. one sample of 50
@@ -38,6 +49,7 @@ const SEQUENCES: Sequence[] = [
   {
     name: 'demo2',
     url: '#/sampling-distribution?n=50&seed=7',
+    tabTitle: 'Building the Sampling Distribution',
     steps: [
       ['Space'], // 1. one sample
       ['Space', 'Space', 'Space', 'r', { wait: 10_000 }, 'r'], // 2. a few more, then run for 10 s
@@ -50,7 +62,8 @@ const SEQUENCES: Sequence[] = [
   },
   {
     name: 'demo3',
-    url: '#/null-distribution?na=510&nb=1970&obs=0.6&seed=7',
+    url: '#/null-distribution?seed=7',
+    tabTitle: 'The Null Distribution of a Difference',
     steps: [
       [], // 1. the population
       ['Space'], // 2. one repeat
@@ -63,34 +76,30 @@ const SEQUENCES: Sequence[] = [
   },
 ];
 
-async function settle(page: Page) {
-  await page.evaluate(() => document.fonts.ready);
-  await page.waitForTimeout(100);
-  // Wait for every drop to land.
-  await page.waitForFunction(() => document.documentElement.dataset.animating !== 'true', null, { timeout: 30_000 });
-  await page.waitForTimeout(300);
-}
-
 for (const vp of VIEWPORTS) {
   test.describe(vp.name, () => {
     test.use({ viewport: { width: vp.width, height: vp.height } });
 
-    test('landing', async ({ page }) => {
+    test('landing', async ({ page, baseURL }) => {
+      const w = await watch(page, siteBase(baseURL));
       await page.goto('#/');
       await settle(page);
-      await page.screenshot({ path: `screenshots/${vp.name}/landing.png` });
+      await page.screenshot({ path: `${OUT}/${vp.name}/landing.png` });
+      expect(await page.title()).toBe('Live Sampling Demos');
+      expect(await page.locator('.card').count()).toBe(3);
+      expect(await w.shifts()).toEqual([]);
+      expect(w.errors).toEqual([]);
+      expect(w.external).toEqual([]);
     });
 
     for (const seq of SEQUENCES) {
-      test(seq.name, async ({ page }) => {
+      test(seq.name, async ({ page, baseURL }) => {
         test.setTimeout(120_000);
-        const errors: string[] = [];
-        page.on('console', (m) => {
-          if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text());
-        });
-        page.on('pageerror', (e) => errors.push(e.message));
+        const w = await watch(page, siteBase(baseURL));
         await page.goto(seq.url);
         await settle(page);
+        expect(await page.title()).toBe(seq.tabTitle);
+        expect(await w.layoutShifts(), 'layout shifts on load').toEqual([]);
         for (const [i, raw] of seq.steps.entries()) {
           const step = Array.isArray(raw) ? { name: `step${i + 1}`, keys: raw } : raw;
           for (const a of step.keys) {
@@ -100,9 +109,12 @@ for (const vp of VIEWPORTS) {
             } else await page.waitForTimeout(a.wait);
           }
           await settle(page);
-          await page.screenshot({ path: `screenshots/${vp.name}/${seq.name}-${step.name}.png` });
+          await page.screenshot({ path: `${OUT}/${vp.name}/${seq.name}-${step.name}.png` });
+          expect(await w.layoutShifts(), `layout shifts in ${step.name}`).toEqual([]);
+          expect(await page.title()).toBe(seq.tabTitle);
         }
-        expect(errors).toEqual([]);
+        expect(w.errors).toEqual([]);
+        expect(w.external).toEqual([]);
       });
     }
   });

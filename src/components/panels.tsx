@@ -163,11 +163,17 @@ export function sampleCard(
     );
     f.html.push(
       <Block key={`${key}-readout-${opts.growKey ?? ''}`} x={card.x + card.w - pad - 480 * u} y={plot.y - 6 * u} w={480 * u} align="right">
-        <span className={opts.growKey != null ? 'fade-in' : undefined}>
-          <span className="block-sub">{opts.readoutLabel ?? "This sample's average:"}</span>{' '}
-          <span className="block-readout" style={{ color: opts.readoutColour ?? C.teal }}>
-            {fmt(avg, opts.readoutDp ?? 1)} days
-          </span>
+        {/* Poppins has no tabular figures, so a hidden copy at the widest usual value
+            sets the width and the label stays still as the number changes. */}
+        <span className={`readout-slot${opts.growKey != null ? ' fade-in' : ''}`}>
+          {[fmt(4.4444, opts.readoutDp ?? 1), fmt(avg, opts.readoutDp ?? 1)].map((v, i) => (
+            <span key={i} className={i === 0 ? 'readout-sizer' : undefined} aria-hidden={i === 0}>
+              <span className="block-sub">{opts.readoutLabel ?? "This sample's average:"}</span>{' '}
+              <span className="block-readout" style={{ color: opts.readoutColour ?? C.teal }}>
+                {v} days
+              </span>
+            </span>
+          ))}
         </span>
       </Block>,
     );

@@ -85,5 +85,5 @@ export const AXIS = {
 } as const;
 
 export function averageBins(n: number): SumGridBins {
-  return makeSumGridBins(n, AXIS.min, AXIS.max, AXIS.binWidth, 'any');
+  return makeSumGridBins(n, AXIS.min, AXIS.max, AXIS.binWidth);
 }

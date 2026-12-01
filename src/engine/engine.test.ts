@@ -211,15 +211,15 @@ describe('Reference values: the null distribution of a difference', () => {
 
 describe('Bins for averages of whole-day waits (no comb artefacts)', () => {
   const cases: Array<[number, number, number, number]> = [];
-  for (const n of [2, 10, 20, 50, 200, 1000]) {
-    cases.push([n, -0.6, 30.6, 0.5]); // the 0 to 30 day axis
-    cases.push([n, 2, 8, 0.1]); // zoomed to 2 to 8 days
-  }
+  // The bins the demos draw: Demo 1's rows (50, 1,000), Demo 2's pile (50, 200)
+  // and Demo 2's ghost (0.2-day bins), all on the 2 to 8 day axis.
+  for (const n of [50, 200, 1000]) cases.push([n, 2, 8, 0.1]);
+  for (const n of [50, 200]) cases.push([n, 2, 8, 0.2]);
 
   for (const [n, min, max, target] of cases) {
-    it(`n = ${n}, axis ${min} to ${max}: every bin holds the same number of grid points, edges halfway`, () => {
-      const bins = makeSumGridBins(n, min, max, target, 'odd');
-      expect(bins.k % 2).toBe(1);
+    it(`n = ${n}, ${target}-day bins: every bin holds the same number of grid points, edges halfway`, () => {
+      const bins = makeSumGridBins(n, min, max, target);
+      expect(bins.width).toBeCloseTo(target, 12);
       for (let i = 0; i < bins.count; i++) {
         const loS = bins.lo(i) * n;
         const hiS = bins.hi(i) * n;
@@ -238,8 +238,8 @@ describe('Bins for averages of whole-day waits (no comb artefacts)', () => {
       expect(bins.hi(bins.count - 1)).toBeGreaterThanOrEqual(max - 1e-9);
     });
 
-    it(`n = ${n}, axis ${min} to ${max}: indexing by sum agrees with the edges`, () => {
-      const bins = makeSumGridBins(n, min, max, target, 'odd');
+    it(`n = ${n}, ${target}-day bins: indexing by sum agrees with the edges`, () => {
+      const bins = makeSumGridBins(n, min, max, target);
       const sMin = Math.ceil(bins.lo(0) * n);
       const sMax = Math.floor(bins.hi(bins.count - 1) * n);
       for (let s = sMin; s <= sMax; s++) {
@@ -254,15 +254,15 @@ describe('Bins for averages of whole-day waits (no comb artefacts)', () => {
     });
   }
 
-  it('centres a bin on the true average when k is odd', () => {
-    const bins = makeSumGridBins(50, 2, 8, 0.1, 'odd');
+  it('centres a bin on the true average when k is odd (n = 50, k = 5)', () => {
+    const bins = makeSumGridBins(50, 2, 8, 0.1);
     const i = bins.indexOfSum(250);
     expect((bins.lo(i) + bins.hi(i)) / 2).toBeCloseTo(5, 12);
   });
 
   it('gives a histogram of simulated averages with no empty bins inside the bulk', () => {
     const n = 50;
-    const bins = makeSumGridBins(n, 2, 8, 0.1, 'odd');
+    const bins = makeSumGridBins(n, 2, 8, 0.1);
     const counts = new Array(bins.count).fill(0);
     const { sums } = takeSampleSums(new Prng(77), n, 20_000);
     for (const s of sums) {
@@ -279,10 +279,10 @@ describe('Bins for averages of whole-day waits (no comb artefacts)', () => {
     }
   });
 
-  it('allows even k for equal dot sizes across rows', () => {
-    expect(pointsPerBin(20, 0.1, 'any')).toBe(2);
-    expect(pointsPerBin(1000, 0.1, 'any')).toBe(100);
-    const bins = makeSumGridBins(20, 2, 8, 0.1, 'any');
+  it('allows even k, so 0.1-day bins hold 20 grid points at n = 200', () => {
+    expect(pointsPerBin(200, 0.1)).toBe(20);
+    expect(pointsPerBin(1000, 0.1)).toBe(100);
+    const bins = makeSumGridBins(200, 2, 8, 0.1);
     expect(bins.width).toBeCloseTo(0.1, 12);
   });
 });

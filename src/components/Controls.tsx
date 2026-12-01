@@ -27,6 +27,22 @@ export function Button({
   );
 }
 
+/**
+ * A label that changes (Run / Pause) without changing the button's width: every
+ * option sits in the same grid cell, and only the current one is visible.
+ */
+export function Swap({ show, options }: { show: string; options: readonly string[] }) {
+  return (
+    <span className="swap">
+      {options.map((o) => (
+        <span key={o} className={o === show ? undefined : 'swap-hidden'} aria-hidden={o !== show}>
+          {o}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function Segmented<T extends string | number>({
   label,
   options,
